@@ -874,8 +874,8 @@ $hub-group-tones: (
         --ma-hover: color-mix(in srgb, var(--ma-surface) 15%, transparent);
     }
 
-    // The view editor (P7, E1): a dialog over the whole window, in three columns on a wide screen (Departments,
-    // Module codes and exceptions, the view itself), stacked on a phone. The department tree scrolls on its own.
+    // The view editor (P7, E1, N9): a dialog over the whole window, in three columns on a wide screen (Conditions,
+    // Exceptions with export and import, the view itself), stacked on a phone. Each column scrolls on its own.
     .hub-scrim {
         position: fixed;
         z-index: 1040;
@@ -922,7 +922,7 @@ $hub-group-tones: (
 
         @media (min-width: 62rem) {
             display: grid;
-            grid-template-columns: minmax(16rem, 1.2fr) minmax(16rem, 1fr) minmax(14rem, 0.8fr);
+            grid-template-columns: minmax(22rem, 2fr) minmax(16rem, 1fr) minmax(14rem, 0.8fr);
             gap: 0 2rem;
             overflow: hidden;
         }
@@ -938,29 +938,29 @@ $hub-group-tones: (
         }
     }
 
-    .hub-panel-col--tree,
-    .hub-panel-section--tree,
-    .hub-panel-section--tree .hub-catpicker {
+    // The sample and the department picker are placed inside the conditions column.
+    .hub-panel-col--conditions {
+        position: relative;
+    }
+
+    .hub-panel-actions {
         display: flex;
-        flex: 1 1 auto;
-        flex-direction: column;
-        min-height: 0;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.35rem;
     }
 
-    .hub-panel-col--tree {
-        @media (min-width: 62rem) {
-            overflow: hidden;
-        }
+    // "Reads as": the view in one sentence, under the title.
+    .hub-panel-reads {
+        padding: 0.5rem 1rem;
+        border-bottom: 1px solid var(--ma-rule);
     }
 
-    .hub-panel-section--tree .hub-tree {
-        flex: 1 1 auto;
-        min-height: 6rem;
-        max-height: 16rem;
-
-        @media (min-width: 62rem) {
-            max-height: none;
-        }
+    .hub-panel-notice {
+        padding: 0.35rem 0.5rem;
+        border-left: 0.2rem solid var(--ma-info-border);
+        background-color: var(--ma-info-fill);
+        color: var(--ma-info-ink);
     }
 
     .hub-panel-colhead {
@@ -995,13 +995,16 @@ $hub-group-tones: (
 
     .hub-tree {
         max-height: 16rem;
-        overflow-y: auto;
+        overflow: auto;
     }
 
+    // The indent follows the category's depth however deep it sits (the template sets --hub-depth), and the tree
+    // scrolls sideways before a deep name is squeezed.
     .hub-tree-item {
         display: block;
+        min-width: max-content;
         margin: 0;
-        padding: 0.1rem 0;
+        padding: 0.1rem 0 0.1rem calc((var(--hub-depth, 1) - 1) * 1.25rem);
 
         input {
             margin-right: 0.35rem;
@@ -1020,25 +1023,237 @@ $hub-group-tones: (
         margin: 0.25rem 0;
     }
 
-    @for $depth from 2 through 6 {
-        .hub-tree-item--depth#{$depth} {
-            padding-left: #{($depth - 1) * 1.25rem};
+    // Conditions (N1, N9): a set is a box holding lines and sets; each level sits inside the one above.
+    .hub-cond-set {
+        min-width: 0;
+        margin: 0 0 0.5rem;
+        padding: 0;
+        border: 0;
+    }
+
+    .hub-cond-set--nested {
+        padding: 0.35rem 0.5rem;
+        border: 1px solid var(--ma-grey-border);
+        border-left-width: 0.2rem;
+        border-radius: 0.3rem;
+    }
+
+    .hub-cond-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem;
+        float: none;
+        width: 100%;
+        margin: 0 0 0.35rem;
+        padding: 0;
+        font-size: inherit;
+    }
+
+    .hub-cond-lead,
+    .hub-cond-name {
+        font-weight: 600;
+    }
+
+    .hub-cond-items {
+        padding-left: 0.75rem;
+    }
+
+    .hub-cond-set--nested > .hub-cond-items {
+        padding-left: 0.25rem;
+    }
+
+    .hub-cond-line {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.5rem;
+        padding: 0.35rem 0;
+        border-bottom: 1px solid var(--ma-rule);
+    }
+
+    // A line whose department, year or module this site does not have: it matches nothing until it is put right.
+    .hub-cond-line--missing {
+        padding-left: 0.35rem;
+        border: 1px dashed var(--ma-control-line);
+    }
+
+    .hub-cond-select {
+        flex: 0 0 auto;
+        width: auto;
+    }
+
+    .hub-cond-body {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-width: 0;
+        gap: 0.15rem;
+    }
+
+    .hub-cond-what {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem 0.5rem;
+    }
+
+    .hub-cond-kind {
+        color: var(--ma-text-muted);
+    }
+
+    .hub-cond-wording {
+        overflow-wrap: anywhere;
+    }
+
+    .hub-cond-years {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.1rem 0.75rem;
+    }
+
+    .hub-cond-year {
+        margin: 0;
+        white-space: nowrap;
+    }
+
+    .hub-cond-value {
+        flex: 1 1 8rem;
+        width: auto;
+        min-width: 6rem;
+    }
+
+    .hub-cond-rename {
+        max-width: 20rem;
+    }
+
+    .hub-cond-tools {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 0.15rem;
+        margin-left: auto;
+    }
+
+    // The count is a button: its sample opens on hover, focus or tap (N7).
+    .hub-cond-count {
+        padding: 0 0.25rem;
+        color: var(--ma-primary-ink);
+        font-size: $hub-font-small;
+        font-variant-numeric: tabular-nums;
+        text-decoration: underline dotted;
+        white-space: nowrap;
+    }
+
+    // A line that matches nothing is said in words ("0 match") and set heavier, never by colour alone.
+    .hub-cond-count--zero {
+        color: var(--ma-text);
+        font-weight: 600;
+    }
+
+    .hub-cond-icon {
+        padding: 0.1rem 0.35rem;
+        border: 0;
+        background: none;
+        color: var(--ma-text-muted);
+
+        &:hover,
+        &:focus {
+            color: var(--ma-text);
         }
     }
 
-    .hub-code-line {
+    .hub-cond-add {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 0.35rem;
-        margin-bottom: 0.35rem;
+        gap: 0.75rem;
+        padding: 0.35rem 0;
     }
 
-    .hub-code-kind {
-        flex: 0 0 8rem;
+    .hub-sample {
+        position: absolute;
+        z-index: 2;
+        width: max-content;
+        max-width: 22rem;
+        padding: 0.5rem 0.75rem;
+        border: 1px solid var(--ma-grey-border);
+        border-radius: 0.3rem;
+        box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+        background-color: var(--ma-surface);
+        color: var(--ma-text);
+        font-size: $hub-font-small;
+        // The pointer passes through, so the sample never takes the hover from the count that opened it.
+        pointer-events: none;
     }
 
-    .hub-code-value {
-        flex: 1 1 auto;
+    .hub-sample-title,
+    .hub-sample-more {
+        color: var(--ma-text-muted);
+    }
+
+    .hub-sample-codes {
+        overflow-wrap: anywhere;
+    }
+
+    // The department picker: a dialog over the conditions column.
+    .hub-picker {
+        display: flex;
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        flex-direction: column;
+        min-height: 16rem;
+        padding: 0.75rem;
+        border: 1px solid var(--ma-grey-border);
+        border-radius: 0.3rem;
+        box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+        background-color: var(--ma-surface);
+
+        &[hidden] {
+            display: none;
+        }
+
+        .hub-catpicker {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .hub-tree {
+            flex: 1 1 auto;
+            max-height: none;
+            min-height: 6rem;
+        }
+    }
+
+    .hub-picker-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding-top: 0.5rem;
+    }
+
+    // Export and import (N8).
+    .hub-transfer-text {
+        margin: 0.35rem 0;
+        font-family: var(--bs-font-monospace, monospace);
+        font-size: $hub-font-small;
+    }
+
+    .hub-transfer-file {
+        max-width: 100%;
+    }
+
+    .hub-report-item {
+        padding: 0.15rem 0 0.15rem 0.6rem;
+        border-left: 0.2rem solid var(--ma-grey-border);
+    }
+
+    .hub-report-item--warn,
+    .hub-report-item--bad {
+        border-left-color: var(--ma-attention-bar);
+        font-weight: 600;
     }
 
     .hub-linkbtn {

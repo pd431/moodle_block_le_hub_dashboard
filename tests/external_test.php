@@ -17,11 +17,14 @@
 namespace block_le_hub_dashboard;
 
 use block_le_hub_dashboard\external\add_note;
+use block_le_hub_dashboard\external\export_views;
 use block_le_hub_dashboard\external\find;
 use block_le_hub_dashboard\external\get_rows;
 use block_le_hub_dashboard\external\get_view;
 use block_le_hub_dashboard\external\ignore;
+use block_le_hub_dashboard\external\import_view;
 use block_le_hub_dashboard\external\refresh;
+use block_le_hub_dashboard\external\sample;
 use block_le_hub_dashboard\external\save_view;
 use block_le_hub_dashboard\local\notes;
 use block_le_hub_dashboard\local\views;
@@ -42,6 +45,9 @@ use core_external\external_api;
  * @covers     \block_le_hub_dashboard\external\ignore
  * @covers     \block_le_hub_dashboard\external\add_note
  * @covers     \block_le_hub_dashboard\external\find
+ * @covers     \block_le_hub_dashboard\external\sample
+ * @covers     \block_le_hub_dashboard\external\export_views
+ * @covers     \block_le_hub_dashboard\external\import_view
  * @covers     \block_le_hub_dashboard\observer
  */
 final class external_test extends \advanced_testcase {
@@ -129,12 +135,12 @@ final class external_test extends \advanced_testcase {
         $artsid = $state['viewid'];
         $this->assertSame('Arts team', views::get($artsid, $userid)->name);
 
-        save_view::execute('shape', $artsid, '', json_encode(['cat' => [$arts], 'starts' => ['MTH2'], 'contains' => [],
-            'course' => ['his1']]));
-        $view = views::get($artsid, $userid);
-        $this->assertSame([(int)$arts], $view->cat);
-        $this->assertSame(['MTH2'], $view->starts);
-        $this->assertSame([(int)$DB->get_field('course', 'id', ['shortname' => 'HIS1'])], $view->course);
+        save_view::execute('conditions', $artsid, '', json_encode($this->gen::lines(['cat' => [$arts], 'starts' => ['MTH2'],
+            'course' => ['his1']])));
+        $lines = views::get($artsid, $userid)->tree['items'];
+        $this->assertSame([(int)$arts], $lines[0]['values']);
+        $this->assertSame(['MTH2'], $lines[1]['values']);
+        $this->assertSame([(int)$DB->get_field('course', 'id', ['shortname' => 'HIS1'])], $lines[2]['values']);
 
         save_view::execute('allocdays', $artsid, '', '', 14);
         $this->assertSame(14, (int)views::get($artsid, $userid)->allocdays);
@@ -144,7 +150,7 @@ final class external_test extends \advanced_testcase {
             save_view::execute('copy', $artsid, 'Arts team (copy)')
         ));
         $this->assertNotSame($artsid, $state['viewid']);
-        $this->assertSame(['MTH2'], views::get($state['viewid'], $userid)->starts);
+        $this->assertSame(['MTH2'], views::get($state['viewid'], $userid)->tree['items'][1]['values']);
 
         save_view::execute('rename', $state['viewid'], 'Humanities');
         $this->assertSame('Humanities', views::get($state['viewid'], $userid)->name);
@@ -157,7 +163,7 @@ final class external_test extends \advanced_testcase {
         $this->assertNotSame($state['viewid'], $after['viewid']);
 
         $this->expectException(\moodle_exception::class);
-        save_view::execute('shape', $artsid, '', json_encode(['course' => ['NOPE']]));
+        save_view::execute('conditions', $artsid, '', json_encode($this->gen::lines(['course' => ['NOPE']])));
     }
 
     /**
@@ -269,7 +275,9 @@ final class external_test extends \advanced_testcase {
         $userid = (int)$this->user()->id;
         $view = views::current($userid);
         $his = (int)$DB->get_field('course', 'id', ['shortname' => 'HIS1']);
-        views::set_shape((int)$view->id, $userid, ['cat' => $view->cat, 'course' => ['HIS1']]);
+        $tree = $view->tree;
+        $tree['items'][] = ['type' => 'module', 'values' => ['HIS1']];
+        views::set_conditions((int)$view->id, $userid, $tree);
         $reply = external_api::clean_returnvalue(get_view::execute_returns(), get_view::execute(-1, -1, '', 0, true));
         $this->assertStringContainsString('HIS1', $reply['editor']);
         $this->assertStringNotContainsString('hub-outside', $reply['editor']);
@@ -279,7 +287,71 @@ final class external_test extends \advanced_testcase {
         \block_le_hub_dashboard\local\categories::reset();
         $reply = external_api::clean_returnvalue(get_view::execute_returns(), get_view::execute(-1, -1, '', 0, true));
         $this->assertStringContainsString("HIS1 is outside the hub's categories", html_entity_decode($reply['editor'], ENT_QUOTES));
-        $this->assertSame([$his], array_map('intval', views::current($userid)->course));
+        $lines = views::current($userid)->tree['items'];
+        $this->assertSame([$his], end($lines)['values']);
+    }
+
+    /**
+     * A line's sample (N7), a view's file and bringing a file in (N8): each works on the user's own views only, and
+     * a check changes nothing until it is confirmed.
+     */
+    public function test_sample_export_and_import(): void {
+        global $DB;
+        $this->hub();
+        $userid = (int)$this->user()->id;
+        $science = $DB->get_field('course_categories', 'id', ['idnumber' => 'SCI']);
+        $viewid = views::create($userid, 'Science maths');
+        views::set_conditions($viewid, $userid, ['op' => 'all', 'items' => [
+            ['type' => 'dept', 'values' => [(int)$science]],
+            ['type' => 'starts', 'values' => ['MTH'], 'name' => 'Maths codes'],
+        ]]);
+
+        $sample = external_api::clean_returnvalue(sample::execute_returns(), sample::execute($viewid, '1'));
+        $this->assertContains('MTH2003', $sample['codes']);
+        $this->assertSame($sample['count'], count($sample['codes']) + $sample['more']);
+        $whole = external_api::clean_returnvalue(sample::execute_returns(), sample::execute($viewid, ''));
+        $this->assertLessThanOrEqual($sample['count'], $whole['count']);
+
+        $file = external_api::clean_returnvalue(export_views::execute_returns(), export_views::execute($viewid));
+        $this->assertSame('Science maths.json', $file['filename']);
+        $this->assertSame('Maths codes', json_decode($file['json'], true)['conditions']['of'][1]['name']);
+        $all = external_api::clean_returnvalue(export_views::execute_returns(), export_views::execute());
+        $this->assertSame('hub-views.json', $all['filename']);
+        $this->assertCount(count(views::all($userid)), json_decode($all['json'], true)['views']);
+
+        $before = count(views::all($userid));
+        $check = external_api::clean_returnvalue(import_view::execute_returns(), import_view::execute($file['json']));
+        $this->assertTrue($check['ok']);
+        $this->assertFalse($check['saved']);
+        $this->assertSame('', $check['html']);
+        $this->assertCount($before, views::all($userid), 'checking a file saves nothing');
+
+        $saved = external_api::clean_returnvalue(
+            import_view::execute_returns(),
+            import_view::execute($file['json'], true, -1, -1, '', 0, true)
+        );
+        $this->assertTrue($saved['saved']);
+        [, $state] = self::reply($saved);
+        $copy = views::get($state['viewid'], $userid);
+        $this->assertSame('Science maths (2)', $copy->name);
+        $this->assertSame(views::get($viewid, $userid)->tree, $copy->tree);
+        $this->assertStringContainsString('Maths codes', $saved['editor']);
+
+        $bad = external_api::clean_returnvalue(import_view::execute_returns(), import_view::execute('{"format":"other"}', true));
+        $this->assertFalse($bad['ok']);
+        $this->assertFalse($bad['saved']);
+        $this->assertSame('bad', $bad['report'][0]['status']);
+
+        // Somebody else's view is not there to sample or export.
+        $this->setUser(\block_le_dashboard\fixture\steps::userid('hubhist'));
+        try {
+            export_views::execute($viewid);
+            $this->fail('another user\'s view was exported');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalidrecord', $e->errorcode);
+        }
+        $this->expectException(\invalid_parameter_exception::class);
+        sample::execute($viewid, '');
     }
 
     /**
@@ -304,8 +376,16 @@ final class external_test extends \advanced_testcase {
             $reply = external_api::call_external_function($name, $args + $state, false);
             $this->assertFalse($reply['error'], $name . ': ' . ($reply['exception']->message ?? ''));
         }
-        // Find has no state: it looks things up, it does not draw the view.
-        foreach (['block_le_hub_dashboard_find' => ['text' => 'mo']] as $name => $args) {
+        $viewid = (int)views::current((int)$this->user()->id)->id;
+        $json = export_views::execute($viewid)['json'];
+        $calls = [
+            'block_le_hub_dashboard_import_view' => ['json' => $json, 'confirm' => true] + $state,
+            // These have no state: they look things up, they do not draw the view.
+            'block_le_hub_dashboard_find' => ['text' => 'mo'],
+            'block_le_hub_dashboard_sample' => ['viewid' => $viewid, 'path' => ''],
+            'block_le_hub_dashboard_export_views' => ['viewid' => 0],
+        ];
+        foreach ($calls as $name => $args) {
             $reply = external_api::call_external_function($name, $args, false);
             $this->assertFalse($reply['error'], $name . ': ' . ($reply['exception']->message ?? ''));
         }

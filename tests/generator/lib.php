@@ -17,6 +17,7 @@
 use block_le_dashboard\fixture\steps;
 use block_le_dashboard\fixture\unavailable;
 use block_le_hub_dashboard\local\access;
+use block_le_hub_dashboard\local\conditions;
 use block_le_hub_dashboard\local\config;
 use block_le_hub_dashboard\local\notes;
 use block_le_hub_dashboard\local\views;
@@ -176,14 +177,15 @@ class block_le_hub_dashboard_generator extends component_generator_base {
     }
 
     /**
-     * A category id by name, or by the last name of a "Faculty / Department" path.
+     * A category id by name, or by the last name of a "Faculty / Department" path. A slash with no spaces round it
+     * belongs to the name ("2025/6").
      *
      * @param string $path
      * @return int
      */
     public static function category(string $path): int {
         global $DB;
-        $parts = array_map('trim', explode('/', $path));
+        $parts = array_map('trim', explode(' / ', $path));
         $name = end($parts);
         return (int)$DB->get_field('course_categories', 'id', ['name' => $name], MUST_EXIST);
     }
@@ -205,6 +207,30 @@ class block_le_hub_dashboard_generator extends component_generator_base {
     }
 
     /**
+     * Conditions that add up, as a view's tree: one "any" set holding a Department line for the categories, a code
+     * line for each text and a Single module line for each course (an id or a code).
+     *
+     * @param array $rules cat (category ids), starts and contains (code texts), course (ids or codes).
+     * @param string $op "any" or "all".
+     * @return array
+     */
+    public static function lines(array $rules, string $op = 'any'): array {
+        $items = [];
+        if (!empty($rules['cat'])) {
+            $items[] = ['type' => 'dept', 'values' => array_values($rules['cat'])];
+        }
+        foreach (['starts', 'contains'] as $type) {
+            foreach ($rules[$type] ?? [] as $text) {
+                $items[] = ['type' => $type, 'values' => [$text]];
+            }
+        }
+        foreach ($rules['course'] ?? [] as $course) {
+            $items[] = ['type' => 'module', 'values' => [$course]];
+        }
+        return ['op' => $op, 'items' => $items];
+    }
+
+    /**
      * A saved view with departments and code rules, opened as the user's current one.
      *
      * @param string $username
@@ -223,10 +249,192 @@ class block_le_hub_dashboard_generator extends component_generator_base {
     ): int {
         $userid = steps::userid($username);
         $id = views::create($userid, $name);
-        views::set_shape($id, $userid, ['cat' => array_map([self::class, 'category'], $categories), 'starts' => $starts,
-            'contains' => $contains, 'course' => []]);
+        views::set_conditions($id, $userid, self::lines(['cat' => array_map([self::class, 'category'], $categories),
+            'starts' => $starts, 'contains' => $contains]));
         config::set_preference('view', $id, $userid);
         return $id;
+    }
+
+    /** The condition types as a scenario writes them, longest first so "Code starts with" is not read as "Code". */
+    const TYPES = [
+        'Year (by category)' => 'catyear', 'Year (by dates)' => 'dateyear', 'Code starts with' => 'starts',
+        'Code contains' => 'contains', 'Single module' => 'module', 'Department' => 'dept',
+    ];
+
+    /**
+     * A view's tree from a scenario's table: one set or line per row, in the column of its depth. A set is "any" or
+     * "all" (or "must not any"); a line is "must|must not <type> <value>", with several departments or years
+     * separated by commas.
+     *
+     * @param string[][] $rows
+     * @return array
+     */
+    public static function tree(array $rows): array {
+        $root = null;
+        // The open set at each depth, by reference into the tree.
+        $open = [];
+        foreach ($rows as $row) {
+            $depth = 0;
+            while ($depth < count($row) && trim($row[$depth]) === '') {
+                $depth++;
+            }
+            $text = trim($row[$depth] ?? '');
+            if ($text === '') {
+                continue;
+            }
+            if (preg_match('~^(must not )?(any|all)$~', $text, $m)) {
+                $node = ['op' => $m[2], 'not' => $m[1] !== '', 'name' => '', 'items' => []];
+            } else {
+                $node = self::line($text);
+            }
+            if ($depth === 0) {
+                $root = $node;
+                $open = [0 => &$root];
+                continue;
+            }
+            $open[$depth - 1]['items'][] = $node;
+            if (isset($node['items'])) {
+                $last = count($open[$depth - 1]['items']) - 1;
+                $open[$depth] = &$open[$depth - 1]['items'][$last];
+            }
+        }
+        return $root;
+    }
+
+    /**
+     * One line as a scenario writes it: "must not Code contains 2526".
+     *
+     * @param string $text
+     * @return array
+     */
+    public static function line(string $text): array {
+        if (!preg_match('~^(must not|must) (.+)$~', $text, $m)) {
+            throw new coding_exception("Not a condition: $text");
+        }
+        foreach (self::TYPES as $label => $type) {
+            if (!str_starts_with($m[2], $label)) {
+                continue;
+            }
+            $value = trim(substr($m[2], strlen($label)));
+            if ($type === 'dept') {
+                $values = array_map([self::class, 'category'], explode(',', $value));
+            } else if ($type === 'catyear' || $type === 'dateyear') {
+                $values = array_map([self::class, 'year'], explode(',', $value));
+            } else {
+                $values = $value === '' ? [] : [$value];
+            }
+            return ['type' => $type, 'not' => $m[1] === 'must not', 'name' => '', 'values' => $values];
+        }
+        throw new coding_exception("Not a condition type: $text");
+    }
+
+    /**
+     * A year as a condition holds it: "current" for "Current year", else the id of the year with that label.
+     *
+     * @param string $label
+     * @return int|string
+     */
+    public static function year(string $label) {
+        global $DB;
+        $label = trim($label);
+        return $label === 'Current year' ? conditions::CURRENT
+            : (int)$DB->get_field(\block_le_dashboard\local\years::TABLE, 'id', ['label' => $label], MUST_EXIST);
+    }
+
+    /**
+     * A saved view with these conditions, opened as the user's current one.
+     *
+     * @param string $username
+     * @param string $name
+     * @param array $tree
+     * @return int The view id.
+     */
+    public function view_with_conditions(string $username, string $name, array $tree): int {
+        $userid = steps::userid($username);
+        $id = views::create($userid, $name);
+        views::set_conditions($id, $userid, $tree);
+        config::set_preference('view', $id, $userid);
+        return $id;
+    }
+
+    /**
+     * A view of Biosciences or codes starting HIS, with one of its lines named.
+     *
+     * @param string $username
+     * @param string $name
+     * @param string $line "Department Biosciences" or "Code starts with HIS".
+     * @param string $linename
+     * @return int
+     */
+    public function view_with_named_line(string $username, string $name, string $line, string $linename): int {
+        $tree = ['op' => 'any', 'items' => [self::line('must Department Biosciences'), self::line('must Code starts with HIS')]];
+        $tree['items'][$line === 'Department Biosciences' ? 0 : 1]['name'] = $linename;
+        return $this->view_with_conditions($username, $name, $tree);
+    }
+
+    /**
+     * A view nested as deep as a view can be, with one line in its innermost set.
+     *
+     * @param string $username
+     * @param string $name
+     * @return int
+     */
+    public function view_at_full_depth(string $username, string $name): int {
+        $tree = self::line('must Code starts with MTH');
+        for ($depth = 0; $depth < conditions::MAX_DEPTH; $depth++) {
+            $tree = ['op' => $depth % 2 ? 'any' : 'all', 'items' => [$tree]];
+        }
+        return $this->view_with_conditions($username, $name, $tree);
+    }
+
+    /**
+     * A chain of categories under a parent, "Level 0" to the named one, so the last sits that many levels down.
+     *
+     * @param string $name The deepest category.
+     * @param int $levels
+     * @param string $parent
+     */
+    public function category_chain(string $name, int $levels, string $parent): void {
+        $gen = testing_util::get_data_generator();
+        $parentid = self::category($parent);
+        for ($level = 1; $level <= $levels; $level++) {
+            $parentid = (int)$gen->create_category(['name' => $level === $levels ? $name : "$name step $level",
+                'parent' => $parentid])->id;
+        }
+    }
+
+    /**
+     * Sets a module's start and end dates; 0 for none.
+     *
+     * @param string $course The short name.
+     * @param int $start
+     * @param int $end
+     */
+    public function module_dates(string $course, int $start, int $end): void {
+        global $DB;
+        $DB->update_record('course', (object)['id' => steps::course($course)->id, 'startdate' => $start, 'enddate' => $end]);
+        rebuild_course_cache(steps::course($course)->id, true);
+    }
+
+    /**
+     * Gives a category an ID number.
+     *
+     * @param string $name
+     * @param string $idnumber
+     */
+    public function category_idnumber(string $name, string $idnumber): void {
+        global $DB;
+        $DB->set_field('course_categories', 'idnumber', $idnumber, ['id' => self::category($name)]);
+        \block_le_hub_dashboard\local\categories::reset();
+    }
+
+    /**
+     * Makes an existing academic year the current one.
+     *
+     * @param string $label
+     */
+    public function current_year(string $label): void {
+        set_config('defaultacademicyear', self::year($label), 'block_le_dashboard');
     }
 
     /**
@@ -241,7 +449,10 @@ class block_le_hub_dashboard_generator extends component_generator_base {
         $userid = steps::userid($username);
         $name = 'Science team';
         if ($view = $DB->get_record(views::TABLE, ['userid' => $userid, 'name' => $name])) {
-            views::set_shape((int)$view->id, $userid, ['cat' => array_map([self::class, 'category'], explode(',', $paths))]);
+            views::set_conditions((int)$view->id, $userid, self::lines(['cat' => array_map(
+                [self::class, 'category'],
+                explode(',', $paths)
+            )]));
             config::set_preference('view', $view->id, $userid);
             return (int)$view->id;
         }

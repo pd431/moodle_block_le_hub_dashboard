@@ -61,7 +61,7 @@ final class provider_test extends provider_testcase {
         $system = \context_system::instance();
 
         $view = views::create((int)$hana->id, 'Science team');
-        views::set_shape($view, (int)$hana->id, ['starts' => ['MTH']]);
+        views::set_conditions($view, (int)$hana->id, ['items' => [['type' => 'starts', 'values' => ['MTH']]]]);
         views::create((int)$hugo->id, 'History');
         notes::add(42, (int)$hana->id, 'Mo off sick', true);
         notes::add(42, (int)$hugo->id, 'Chased again');
@@ -76,6 +76,7 @@ final class provider_test extends provider_testcase {
         $this->export_context_data_for_user((int)$hana->id, $system, 'block_le_hub_dashboard');
         $data = writer::with_context($system)->get_data([get_string('pluginname', 'block_le_hub_dashboard')]);
         $this->assertSame('Science team', $data->views[0]->name);
+        $this->assertStringContainsString('MTH', $data->views[0]->conditions);
         $this->assertSame('Mo off sick', $data->notes[0]->note);
         provider::export_user_preferences((int)$hana->id);
         $prefs = writer::with_context($system)->get_user_preferences('block_le_hub_dashboard');

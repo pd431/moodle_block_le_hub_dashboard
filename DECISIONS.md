@@ -2,8 +2,9 @@
 
 The reasons behind the Hub dashboard's rules, under stable keys that code comments cite. The keys come from the three
 approved scopes: `hub-view.feature` (D1 to D11, the behaviour), `hub-view-simplified.feature` (P1 to P10, the
-presentation) and `hub-beta3.feature` (L, C, E, F, A, R and DM1: loading, categories, the editor, Find, alignment,
-the row and dark mode), all in the project's `hub-dashboard` folder. My assessments' own decisions (its DECISIONS.md, the HB
+presentation), `hub-beta3.feature` (L, C, E, F, A, R and DM1: loading, categories, the editor, Find, alignment,
+the row and dark mode) and `hub-beta4-conditions.feature` (N1 to N10: nested conditions), all in the project's
+`hub-dashboard` folder. My assessments' own decisions (its DECISIONS.md, the HB
 series in particular) cover what its index records for the hub.
 
 ## Behaviour (D)
@@ -130,6 +131,51 @@ row ("a mix of current version and mockup C"). Approved "Yes to all".
   expanded row gains "What has happened": deadlines, marking finished, release and notes in date order, in the
   viewer's time zone.
 
+## Nested conditions (beta4, `hub-beta4-conditions.feature`)
+
+Pierre, 2026-12-08: the department tree "rolls back to the left" when it is deep and "it's confusing how things are
+selected or included"; "consider group/nested conditions, a bit like Moodle's activity restrictions menu"; "borrow
+from Home Assistant, and add a rename option to the restrictions and conditions ... a way to export this view/all
+views, and import a view. Hover over the count gives you the sample of what that rule selected"; "the upgrade can
+reset all of them, there's only three of us testing this right now"; and on years, "there's a difference between
+the current filter logic (either course start/end date match selected year, or assessment does) and the category
+a course is in being a certain academic year. Expose both." Approved "go for build". These replace the flat lines
+of D6 and the editor's layout in P7 and E1; D3, C1, C3, F1, L4, L5 and L6 still hold inside them.
+
+- **N1** A view is one tree of conditions, stored as JSON on the view. A set matches "all" or "any" of what it
+  holds, and holds lines and other sets; every line and set is "must" or "must not". Limits: four levels of sets,
+  fifty lines, names of a hundred characters. A set with nothing in it matches nothing, negated or not, so a new
+  view shows nothing until it has a line. The hub's categories (C1) and the view's exceptions (P6) are applied
+  outside the tree, so no logic inside it can reach past them. The tree has one SQL form and one PHP form, kept
+  side by side.
+- **N2** Line types: Department (the category and everything under it, D3), Code starts with, Code contains (both
+  with F1's words), Single module. A Department line can hold several departments, read as "any of these".
+- **N3** Year (by dates) is the year picker's rule, My assessments' EC3, not restated here: an assessment is in when
+  one of its deadlines falls in the year, or its course's dates belong to the year. It is true or false per
+  assessment, so a module can be partly in a view. Where a module is counted (the editor's counts and samples), a
+  module matches when it, or one of its indexed assessments, does.
+- **N4** Year (by category): the module sits in, or under, a category named for the year. A category is a year
+  folder when its name is the year's label, or reads YYYY/Y, YYYY/YY, YYYY-YY or YYYY/YYYY with the calendar year the
+  academic year starts in ("2025/6" and "2025/26" both stand for the year starting in 2025).
+- **N5** Both year lines offer every year in My assessments' list and "Current year", which is My assessments'
+  default year and so moves on by itself. The dashboard's year picker still applies on top of a view; the editor
+  says so when the view holds a year line.
+- **N6** Any line or set can be given a name. The name stands for it in the editor and in the "Reads as" sentence;
+  the full logic is one click away, and clearing the name brings the wording back.
+- **N7** Each line and set shows how many modules it matches on its own, inside the hub's categories and before the
+  exceptions. The count is a button: hover, keyboard focus or a tap shows up to six module codes and how many more
+  there are. Escape closes the sample and leaves the editor open.
+- **N8** A view, or all of a user's views, exports as JSON that names things the way people do: departments by ID
+  number and path, modules by code, years by label or "current". Exceptions are not exported. Import checks the
+  file first and says what it found, always makes new views (named "Name (2)" when the name is taken), and never
+  replaces one. A department is looked for by ID number, then by path; one that is not found comes in as a line
+  marked "Not found", which matches nothing until a department is picked.
+- **N9** The editor is three columns: Conditions, Exceptions (with export and import), and the view itself. The
+  server draws it and every change saves at once and redraws it, so the page never works out a count, a sentence or
+  a match. Departments are picked in a dialog over the conditions, which indents by depth however deep the tree is.
+- **N10** Views saved before beta4 are deleted by the upgrade, with their lines, exceptions and each user's note of
+  the view last open. Hub notes are kept. The rule table keeps only the exceptions.
+
 ## Deviations noted at delivery
 
 - The plugin is `block_le_hub_dashboard` (repository `moodle_block_le_hub_dashboard`), so the capability is
@@ -149,3 +195,10 @@ row ("a mix of current version and mockup C"). Approved "Yes to all".
   rendered inline (L1). The budget message counts assessments, not modules, because that is what a batch holds.
   The Escape step in Behat is the hub's own, since Moodle 4.5 has no "I press the escape key" step. The two-line
   782px layout stays (A1). The `col_reason` string is no longer used by any template.
+- beta4: the category picker keeps its tri-state ticks (C3) and gains a way for the editor to set and read them; the
+  scope had it lose them, but the administrator's setting uses the same picker and relies on them. Counts are drawn
+  with the editor by the server, not fetched one by one; only samples are fetched on demand. The editor's wording
+  (titles, sentence, year labels) lives in a new `local/editor.php` rather than in `conditions.php`, which keeps to
+  the tree's rules. The scope's upgrade scenario is a PHPUnit test (`upgrade_test`): a browser cannot upgrade a
+  site. The scope's scenarios open the editor with "I open the view editor", since the link sits in the This view
+  menu. The year scenarios give their assessments dates, not "3 days ago", so they hold whenever they are run.

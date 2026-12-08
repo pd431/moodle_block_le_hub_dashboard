@@ -1,0 +1,114 @@
+{{!
+    This file is part of Moodle - https://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+}}
+{{!
+    @template block_le_hub_dashboard/condition
+
+    One node of a view's conditions (N1, N9): a set ("must match all/any of the following") holding lines and sets,
+    or a line (a department, a year, a module code, a single module). Includes itself for what a set holds, so
+    every key is set on every node (local/editor). conditions.js reads data-path and data-action.
+
+    Example context (json):
+    {
+        "path": "", "isset": true, "isline": false, "isroot": true, "nested": false, "name": "", "hasname": false,
+        "title": "A module", "lead": "A module", "not": false, "opall": false, "kind": "Restriction set", "type": "",
+        "isdept": false, "isyear": false, "iscode": false, "ismodule": false, "hasinput": false, "value": "",
+        "wording": "", "missing": false, "outside": "", "yearoptions": [], "deptids": "", "count": "0 match",
+        "zero": false, "hascount": false, "hasitems": true, "canaddset": true,
+        "types": [{"type": "dept", "label": "Department"}],
+        "items": [
+            {"path": "0", "isset": false, "isline": true, "isroot": false, "nested": false, "name": "", "hasname": false,
+             "title": "Department Biosciences", "lead": "Department", "not": false, "opall": false, "kind": "Department",
+             "type": "dept", "isdept": true, "isyear": false, "iscode": false, "ismodule": false, "hasinput": false,
+             "value": "", "wording": "Biosciences", "missing": false, "outside": "", "yearoptions": [], "deptids": "3",
+             "count": "2 match", "zero": false, "hascount": true, "items": [], "hasitems": false, "canaddset": false,
+             "types": []}
+        ]
+    }
+}}
+{{#isset}}
+<fieldset class="hub-cond-set{{#nested}} hub-cond-set--nested{{/nested}}" data-region="hub-cond" data-kind="set" data-path="{{path}}" data-title="{{title}}">
+    <legend class="hub-cond-head">
+        <span class="hub-cond-lead" data-region="hub-cond-lead">{{lead}}</span>
+        <select class="{{selectclass}} hub-cond-select" data-action="cond-must" aria-label="{{#str}}cond_must_label, block_le_hub_dashboard, {{title}}{{/str}}">
+            <option value="0"{{^not}} selected{{/not}}>{{#str}}cond_must, block_le_hub_dashboard{{/str}}</option>
+            <option value="1"{{#not}} selected{{/not}}>{{#str}}cond_mustnot, block_le_hub_dashboard{{/str}}</option>
+        </select>
+        <span>{{#str}}cond_match, block_le_hub_dashboard{{/str}}</span>
+        <select class="{{selectclass}} hub-cond-select" data-action="cond-op" aria-label="{{#str}}cond_op_label, block_le_hub_dashboard, {{title}}{{/str}}">
+            <option value="all"{{#opall}} selected{{/opall}}>{{#str}}cond_all, block_le_hub_dashboard{{/str}}</option>
+            <option value="any"{{^opall}} selected{{/opall}}>{{#str}}cond_any, block_le_hub_dashboard{{/str}}</option>
+        </select>
+        <span>{{#str}}cond_following, block_le_hub_dashboard{{/str}}</span>
+        <span class="hub-cond-tools">
+            {{#hascount}}<button type="button" class="btn btn-link hub-cond-count{{#zero}} hub-cond-count--zero{{/zero}}" data-action="cond-sample" aria-expanded="false" aria-label="{{#str}}cond_sample_label, block_le_hub_dashboard, {"count": {{#quote}}{{count}}{{/quote}}, "title": {{#quote}}{{title}}{{/quote}}}{{/str}}">{{count}}</button>{{/hascount}}
+            {{#nested}}
+            <button type="button" class="btn btn-sm hub-cond-icon" data-action="cond-rename" aria-label="{{#str}}cond_rename, block_le_hub_dashboard, {{title}}{{/str}}" title="{{#str}}cond_rename_short, block_le_hub_dashboard{{/str}}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm hub-cond-icon" data-action="cond-remove" aria-label="{{#str}}cond_remove, block_le_hub_dashboard, {{title}}{{/str}}" title="{{#str}}editor_remove, block_le_hub_dashboard{{/str}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            {{/nested}}
+        </span>
+    </legend>
+    <div class="hub-cond-items">
+        {{#items}}
+        {{> block_le_hub_dashboard/condition }}
+        {{/items}}
+        <div class="hub-cond-add" data-region="hub-cond-add">
+            <select class="{{selectclass}} hub-cond-select" data-action="cond-add" aria-label="{{#str}}cond_add_label, block_le_hub_dashboard, {{title}}{{/str}}">
+                <option value="">{{#str}}cond_add, block_le_hub_dashboard{{/str}}</option>
+                {{#types}}<option value="{{type}}">{{label}}</option>{{/types}}
+            </select>
+            {{#canaddset}}<button type="button" class="btn btn-sm btn-link hub-linkbtn" data-action="cond-addset"><i class="fa-solid fa-plus ma-icon" aria-hidden="true"></i>{{#str}}cond_set, block_le_hub_dashboard{{/str}}</button>{{/canaddset}}
+        </div>
+    </div>
+</fieldset>
+{{/isset}}
+{{#isline}}
+<div class="hub-cond-line{{#not}} hub-cond-line--not{{/not}}{{#missing}} hub-cond-line--missing{{/missing}}" data-region="hub-cond" data-kind="line" data-type="{{type}}" data-path="{{path}}" data-title="{{title}}" data-values="{{deptids}}">
+    <select class="{{selectclass}} hub-cond-select" data-action="cond-must" aria-label="{{#str}}cond_must_label, block_le_hub_dashboard, {{title}}{{/str}}">
+        <option value="0"{{^not}} selected{{/not}}>{{#str}}cond_must, block_le_hub_dashboard{{/str}}</option>
+        <option value="1"{{#not}} selected{{/not}}>{{#str}}cond_mustnot, block_le_hub_dashboard{{/str}}</option>
+    </select>
+    <div class="hub-cond-body">
+        {{#hasname}}<span class="hub-cond-name" data-region="hub-cond-lead">{{name}}</span>{{/hasname}}
+        <span class="hub-cond-what">
+            <span class="hub-cond-kind">{{kind}}</span>
+            {{#isdept}}
+            <span class="hub-cond-wording" data-region="hub-cond-wording">{{wording}}</span>
+            {{^missing}}<button type="button" class="btn btn-sm btn-link hub-linkbtn" data-action="cond-pick">{{#str}}cond_change, block_le_hub_dashboard{{/str}}</button>{{/missing}}
+            {{#missing}}<button type="button" class="btn btn-sm btn-link hub-linkbtn" data-action="cond-pick">{{#str}}cond_pick, block_le_hub_dashboard{{/str}}</button>{{/missing}}
+            {{/isdept}}
+            {{#isyear}}
+            {{#missing}}<span class="hub-cond-wording" data-region="hub-cond-wording">{{wording}}</span>{{/missing}}
+            <span class="hub-cond-years" role="group" aria-label="{{kind}}">
+                {{#yearoptions}}
+                <label class="hub-cond-year"><input type="checkbox" data-action="cond-year" value="{{value}}"{{#checked}} checked{{/checked}}> {{label}}</label>
+                {{/yearoptions}}
+            </span>
+            {{/isyear}}
+            {{#hasinput}}
+            {{#missing}}<span class="hub-cond-wording" data-region="hub-cond-wording">{{wording}}</span>{{/missing}}
+            <input type="text" class="form-control form-control-sm hub-cond-value" data-action="cond-text" value="{{value}}" maxlength="100" aria-label="{{kind}}">
+            {{#outside}}<span class="text-muted hub-outside-text" data-region="hub-outside">{{outside}}</span>{{/outside}}
+            {{/hasinput}}
+        </span>
+    </div>
+    <span class="hub-cond-tools">
+        <button type="button" class="btn btn-link hub-cond-count{{#zero}} hub-cond-count--zero{{/zero}}" data-action="cond-sample" aria-expanded="false" aria-label="{{#str}}cond_sample_label, block_le_hub_dashboard, {"count": {{#quote}}{{count}}{{/quote}}, "title": {{#quote}}{{title}}{{/quote}}}{{/str}}">{{count}}</button>
+        <button type="button" class="btn btn-sm hub-cond-icon" data-action="cond-rename" aria-label="{{#str}}cond_rename, block_le_hub_dashboard, {{title}}{{/str}}" title="{{#str}}cond_rename_short, block_le_hub_dashboard{{/str}}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-sm hub-cond-icon" data-action="cond-remove" aria-label="{{#str}}cond_remove, block_le_hub_dashboard, {{title}}{{/str}}" title="{{#str}}editor_remove, block_le_hub_dashboard{{/str}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </span>
+</div>
+{{/isline}}

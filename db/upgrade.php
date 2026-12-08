@@ -23,11 +23,29 @@
  */
 
 /**
- * Upgrades the plugin. The first release needs no steps; each later schema or data change adds one here.
+ * Upgrades the plugin: each schema or data change adds a step here.
  *
  * @param int $oldversion
  * @return bool
  */
 function xmldb_block_le_hub_dashboard_upgrade(int $oldversion): bool {
+    global $DB;
+    $dbman = $DB->get_manager();
+
+    if ($oldversion < 2026120800) {
+        // A view is a tree of conditions from here on (N1, N10). Saved views are not converted: they are deleted,
+        // with their lines and exceptions, and with them each user's note of the view they last had open.
+        $DB->delete_records('block_le_hub_dashboard_rule');
+        $DB->delete_records('block_le_hub_dashboard_view');
+        $DB->delete_records('user_preferences', ['name' => 'block_le_hub_dashboard_view']);
+
+        $table = new xmldb_table('block_le_hub_dashboard_view');
+        $field = new xmldb_field('conditions', XMLDB_TYPE_TEXT, null, null, null, null, null, 'allocdays');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_block_savepoint(true, 2026120800, 'le_hub_dashboard');
+    }
+
     return true;
 }
