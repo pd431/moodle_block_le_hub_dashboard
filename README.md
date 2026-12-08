@@ -24,9 +24,14 @@ keeps, so it needs that block installed and indexing.
 
 ## Using it
 
-- **Views** are personal. Pick departments and module-code lines (starts with, contains), add modules by code, and
-  ignore a module or a single assessment from its row. A view also says how many days before the submission
-  deadline unallocated work becomes the hub's job.
+- **Views** are personal. A view is built from conditions: departments, module codes (starts with, contains), a
+  single module, and the academic year, either by the year folder a module sits in or by its dates. Conditions sit
+  in sets that match "all" or "any" of what they hold, sets can sit inside sets, and anything can be "must not".
+  Give a line or a set a name to remember why it is there; each shows how many modules it matches, with a sample.
+  Ignore a module or a single assessment from its row. A view can be exported as a file and imported by a
+  colleague, always as a new view. A view also says how many days before the submission deadline unallocated work
+  becomes the hub's job.
+- **Upgrading to 0.1.0-beta4 deletes every saved view** (not hub notes): views are rebuilt from conditions.
 - **Find** narrows the list as you type; a space between words means both must match. Enter pins the words as a
   chip, and a leading "-" excludes them. People (staff and students) come up as suggestions; a person widens the
   list to the whole institution and shows their part in each assessment.

@@ -140,12 +140,9 @@ class block_le_hub_dashboard_sentences {
         global $DB;
         $userid = steps::userid($username);
         $view = block_le_hub_dashboard_generator::view($username, $name);
-        $rules = [];
-        foreach ($DB->get_records_select(views::RULES, 'viewid = :viewid', ['viewid' => $view->id]) as $rule) {
-            $rules[$rule->kind][] = $rule->value;
-        }
-        $rules['course'][] = $code;
-        views::set_shape((int)$view->id, $userid, $rules);
+        $tree = views::get((int)$view->id, $userid)->tree;
+        $tree['items'][] = ['type' => 'module', 'values' => [$code]];
+        views::set_conditions((int)$view->id, $userid, $tree);
     }
 
     /**
@@ -394,5 +391,88 @@ class block_le_hub_dashboard_sentences {
         string $due
     ): void {
         self::gen()->assessment_in_category($tag, $modname, $name, $course, $category, $due);
+    }
+
+    /**
+     * "<user>" has the hub view "<name>" with the conditions: (a table, one set or line per row).
+     *
+     * @param string $username
+     * @param string $name
+     * @param string[][] $rows
+     */
+    public static function has_conditions_view(string $username, string $name, array $rows): void {
+        self::gen()->view_with_conditions($username, $name, block_le_hub_dashboard_generator::tree($rows));
+    }
+
+    /**
+     * "<user>" has the hub view "<name>" with the line "<line>" named "<linename>".
+     *
+     * @param string $username
+     * @param string $name
+     * @param string $line
+     * @param string $linename
+     */
+    public static function has_named_line_view(string $username, string $name, string $line, string $linename): void {
+        self::gen()->view_with_named_line($username, $name, $line, $linename);
+    }
+
+    /**
+     * "<user>" has the hub view "<name>" with four levels of sets.
+     *
+     * @param string $username
+     * @param string $name
+     */
+    public static function has_deep_view(string $username, string $name): void {
+        self::gen()->view_at_full_depth($username, $name);
+    }
+
+    /**
+     * The course category "<name>" exists <n> levels under "<parent>".
+     *
+     * @param string $name
+     * @param string $levels
+     * @param string $parent
+     */
+    public static function category_chain(string $name, string $levels, string $parent): void {
+        self::gen()->category_chain($name, (int)$levels, $parent);
+    }
+
+    /**
+     * The module "<course>" has no start or end date.
+     *
+     * @param string $course
+     */
+    public static function module_has_no_dates(string $course): void {
+        self::gen()->module_dates($course, 0, 0);
+    }
+
+    /**
+     * The module "<course>" runs from "<start>" to "<end>".
+     *
+     * @param string $course
+     * @param string $start
+     * @param string $end
+     */
+    public static function module_runs(string $course, string $start, string $end): void {
+        self::gen()->module_dates($course, strtotime($start), strtotime($end));
+    }
+
+    /**
+     * The category "<name>" has the ID number "<idnumber>".
+     *
+     * @param string $name
+     * @param string $idnumber
+     */
+    public static function category_idnumber(string $name, string $idnumber): void {
+        self::gen()->category_idnumber($name, $idnumber);
+    }
+
+    /**
+     * The current academic year becomes "<label>".
+     *
+     * @param string $label
+     */
+    public static function current_year(string $label): void {
+        self::gen()->current_year($label);
     }
 }

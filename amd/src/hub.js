@@ -17,9 +17,9 @@
  * Hub dashboard behaviour.
  *
  * The server renders every row of the open view; this module hides and counts (type, words, filters, reasons),
- * opens rows and groups, runs Find, the Ignore menu, notes and the view editor, and asks the services for a new
- * view when the data changes. Every hook is a data- attribute, never a styling class. Hint popovers and local
- * dates are My assessments' modules.
+ * opens rows and groups, runs Find, the Ignore menu, notes and the view editor's panel, and asks the services for
+ * a new view when the data changes. What the editor's conditions do is conditions.js. Every hook is a data-
+ * attribute, never a styling class. Hint popovers and local dates are My assessments' modules.
  *
  * @module     block_le_hub_dashboard/hub
  * @copyright  2026 Pierre Camaly de Brosses - University of Exeter
@@ -34,6 +34,7 @@ import Pending from 'core/pending';
 import {localise} from 'block_le_dashboard/localtime';
 import {Tips} from 'block_le_dashboard/tips';
 import {attach as attachPickers} from 'block_le_hub_dashboard/catpicker';
+import {Conditions} from 'block_le_hub_dashboard/conditions';
 
 const COMPONENT = 'block_le_hub_dashboard';
 
@@ -70,8 +71,6 @@ const SELECTORS = {
 
 /** How long Find waits after a keystroke before asking the server. */
 const FIND_DELAY = 300;
-/** How long the editor waits after typing in a code rule before saving. */
-const SAVE_DELAY = 500;
 /** How long the toast stays. */
 const TOAST_TIME = 8000;
 /** How many assessments one row fetch asks for (L2). */
@@ -121,8 +120,7 @@ class Hub {
         this.undo = null;
         this.toastTimer = null;
         this.findTimer = null;
-        this.saveTimer = null;
-        // What a test runner waits for while a timer runs (core/pending), by timer.
+                // What a test runner waits for while a timer runs (core/pending), by timer.
         this.waiting = {};
         this.suggestIndex = -1;
         // Rows still to fetch for the open view, and how far the fetch has got (L2).
@@ -150,12 +148,9 @@ class Hub {
         root.addEventListener('keydown', e => this.keydown(e));
         root.addEventListener('submit', e => this.submit(e));
         root.addEventListener('focusout', e => this.focusout(e));
-        root.addEventListener('hub-catpicker-change', () => {
-            clearTimeout(this.saveTimer);
-            this.settle('save');
-            this.saveShape();
-        });
         attachPickers(root);
+        this.conditions = new Conditions(this);
+        this.conditions.reset();
         this.tips = new Tips(root);
         this.loadRows();
         this.apply();
@@ -233,6 +228,9 @@ class Hub {
             return;
         }
         const action = target.dataset.action;
+        if (this.conditions.click(e, target)) {
+            return;
+        }
         const handlers = {
             'tip': () => this.tips.click(target),
             'filter-type': () => {
@@ -280,16 +278,6 @@ class Hub {
             },
             'new-view': () => this.newView(),
             'close-editor': () => this.closeEditor(),
-            'add-line': () => this.addLine(),
-            'remove-line': () => {
-                target.closest('[data-region="hub-code-line"]').remove();
-                this.saveShape();
-            },
-            'add-module': () => this.addModule(),
-            'remove-added': () => {
-                e.preventDefault();
-                this.removeAdded(target.dataset.value);
-            },
             'putback': () => {
                 e.preventDefault();
                 this.load(`${COMPONENT}_ignore`, {
@@ -308,12 +296,15 @@ class Hub {
     }
 
     /**
-     * Input handler: Find typing, editor code rules.
+     * Input handler: Find typing; the editor's lines are conditions.js.
      *
      * @param {Event} e
      */
     input(e) {
         const action = e.target.dataset.action;
+        if (this.conditions.input(e)) {
+            return;
+        }
         if (action === 'find') {
             clearTimeout(this.findTimer);
             this.settle('find');
@@ -334,14 +325,6 @@ class Hub {
                 }
                 this.suggest(text).finally(() => this.settle('find')).catch(Notification.exception);
             }, FIND_DELAY);
-        } else if (action === 'shape' && e.target.dataset.kind === 'codevalue') {
-            clearTimeout(this.saveTimer);
-            this.settle('save');
-            this.wait('save');
-            this.saveTimer = setTimeout(() => {
-                this.settle('save');
-                this.saveShape();
-            }, SAVE_DELAY);
         }
     }
 
@@ -375,16 +358,15 @@ class Hub {
     change(e) {
         const target = e.target;
         const action = target.dataset.action;
+        if (this.conditions.change(e)) {
+            return;
+        }
         if (action === 'year') {
             this.load(`${COMPONENT}_get_view`, {yearid: parseInt(target.value, 10)});
         } else if (action === 'view') {
             this.load(`${COMPONENT}_get_view`, {viewid: parseInt(target.value, 10), personid: 0});
         } else if (target.matches(SELECTORS.filterCheck)) {
             this.toggleFilter(target.dataset.filter, target.checked);
-        } else if (action === 'shape' && target.dataset.kind !== 'codevalue') {
-            clearTimeout(this.saveTimer);
-            this.settle('save');
-            this.saveShape();
         } else if (action === 'allocdays') {
             const days = Math.max(0, Math.min(365, parseInt(target.value, 10) || 0));
             this.load(`${COMPONENT}_save_view`, {action: 'allocdays', viewid: this.state.viewid, allocdays: days},
@@ -401,6 +383,9 @@ class Hub {
      */
     keydown(e) {
         const target = e.target;
+        if (this.conditions.keydown(e)) {
+            return;
+        }
         if (target.matches(SELECTORS.find)) {
             this.findKeydown(e, target);
         } else if (e.key === 'Escape' && target.closest('[data-region="hub-flagwrap"]')) {
@@ -410,10 +395,7 @@ class Hub {
             // The editor is modal (E1): Escape closes it wherever the focus is.
             e.preventDefault();
             this.closeEditor();
-        } else if (e.key === 'Enter' && target.matches('[data-region="hub-addmodule"]')) {
-            e.preventDefault();
-            this.addModule();
-        } else if (e.key === 'Enter' && target.matches('[data-action="view-name"], [data-kind="codevalue"]')) {
+        } else if (e.key === 'Enter' && target.matches('[data-action="view-name"]')) {
             e.preventDefault();
             target.blur();
         }
@@ -1147,89 +1129,6 @@ class Hub {
         }
     }
 
-    /**
-     * Adds an empty code rule line and focuses it.
-     */
-    addLine() {
-        const template = this.root.querySelector('[data-region="hub-code-template"]');
-        const lines = this.root.querySelector('[data-region="hub-editor-lines"]');
-        if (!template || !lines) {
-            return;
-        }
-        lines.appendChild(template.content.cloneNode(true));
-        lines.lastElementChild.querySelector('[data-kind="codevalue"]').focus();
-    }
-
-    /**
-     * The editor's rules as the service takes them: departments, code rules and modules added by id.
-     *
-     * @returns {Object}
-     */
-    rules() {
-        const panel = this.root.querySelector(SELECTORS.editor);
-        const rules = {cat: [], starts: [], contains: [], course: []};
-        // Every ticked category; the server keeps the minimal cover (C3).
-        panel.querySelectorAll('[data-action="pick-category"]:checked').forEach(check => rules.cat.push(check.value));
-        panel.querySelectorAll('[data-region="hub-code-line"]').forEach(line => {
-            const kind = line.querySelector('[data-kind="codekind"]');
-            const value = line.querySelector('[data-kind="codevalue"]');
-            if (kind && value && value.value.trim()) {
-                rules[kind.value].push(value.value.trim());
-            }
-        });
-        panel.querySelectorAll('[data-action="remove-added"]').forEach(link => rules.course.push(link.dataset.value));
-        return rules;
-    }
-
-    /**
-     * Saves the editor's rules and redraws the list behind it.
-     *
-     * @param {Object|null} rules
-     */
-    saveShape(rules = null) {
-        const focused = document.activeElement;
-        let focus = null;
-        if (focused && focused.closest(SELECTORS.editor)) {
-            if (focused.dataset.action === 'pick-category') {
-                focus = `[data-action="pick-category"][value="${focused.value}"]`;
-            } else if (focused.dataset.kind === 'codevalue' || focused.dataset.kind === 'codekind') {
-                const lines = Array.from(this.root.querySelectorAll('[data-region="hub-code-line"]'));
-                const i = lines.indexOf(focused.closest('[data-region="hub-code-line"]'));
-                focus = `[data-region="hub-code-line"]:nth-of-type(${i + 1}) [data-kind="${focused.dataset.kind}"]`;
-            } else if (focused.dataset.action) {
-                focus = `[data-action="${focused.dataset.action}"]`;
-            }
-        }
-        const shape = JSON.stringify(rules || this.rules());
-        this.load(`${COMPONENT}_save_view`, {action: 'shape', viewid: this.state.viewid, rules: shape},
-            focus);
-    }
-
-    /**
-     * Adds a module by its code (editor, Exceptions).
-     */
-    addModule() {
-        const input = this.root.querySelector('[data-region="hub-addmodule"]');
-        const code = input ? input.value.trim() : '';
-        if (!code) {
-            return;
-        }
-        const rules = this.rules();
-        rules.course.push(code);
-        this.saveShape(rules);
-    }
-
-    /**
-     * Takes a module added by code out again.
-     *
-     * @param {string} courseid
-     */
-    removeAdded(courseid) {
-        const rules = this.rules();
-        rules.course = rules.course.filter(id => id !== courseid);
-        this.saveShape(rules);
-    }
-
     // --- Loading ---------------------------------------------------------------------------------------
 
     /**
@@ -1267,11 +1166,12 @@ class Hub {
      * @param {string} methodname
      * @param {Object} args The call's own arguments; the state (view, year, type, person) is added.
      * @param {string|null} focus A selector to focus afterwards, else the control that had focus is found again.
+     * @returns {Promise<boolean>} Whether the service answered.
      */
     async load(methodname, args, focus = null) {
         const isrefresh = methodname === `${COMPONENT}_refresh`;
         if (isrefresh && this.refreshing) {
-            return;
+            return false;
         }
         const pending = new Pending(`${COMPONENT}/load`);
         const seq = ++this.seq;
@@ -1280,6 +1180,11 @@ class Hub {
         const call = {viewid: state.viewid, yearid: state.yearid, type: this.type, personid: state.personid,
             witheditor: this.panelOpen, ...args};
         const kept = this.keep(focus);
+        const box = this.root.querySelector(SELECTORS.editorError);
+        if (box) {
+            box.hidden = true;
+        }
+        let ok = true;
         this.busy(true);
         try {
             const [result] = Ajax.call([{methodname, args: call}]);
@@ -1289,6 +1194,7 @@ class Hub {
                 this.say(await getString(isrefresh ? 'statusrefreshed' : 'statusloaded', COMPONENT));
             }
         } catch (error) {
+            ok = false;
             this.fail(error);
         } finally {
             if (isrefresh) {
@@ -1299,6 +1205,7 @@ class Hub {
             }
             pending.resolve();
         }
+        return ok;
     }
 
     /**
@@ -1523,7 +1430,7 @@ class Hub {
         const slot = this.root.querySelector(SELECTORS.editorSlot);
         if (slot && editor) {
             slot.innerHTML = editor;
-            attachPickers(slot);
+            this.conditions.reset();
         }
     }
 

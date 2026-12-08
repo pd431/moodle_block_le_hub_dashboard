@@ -2,7 +2,7 @@
 Feature: Hub staff shape what they see with saved views, and ignore what is not theirs
   In order to look after my own modules and nobody else's
   As education support (hub) staff
-  I need personal views by department or module code, an Ignore menu on each row, and a panel to edit them
+  I need personal views built from conditions, an Ignore menu on each row, and a panel to edit them
 
   Background:
     Given the hub fixtures from hub-view.feature exist
@@ -46,7 +46,7 @@ Feature: Hub staff shape what they see with saved views, and ignore what is not 
     And I should not see "Sheet 1" in the "Hub dashboard" block
 
   @javascript
-  Scenario: A module outside the view's rules can be added by its code
+  Scenario: A module outside the view's other conditions can be added by its code
     Given a summative "assign" "Essay" in "HIS1" was due "3 days ago"
     When I log in as "hub1" and view the "Hub dashboard"
     Then I should not see "Essay" in the "Hub dashboard" block
@@ -118,7 +118,7 @@ Feature: Hub staff shape what they see with saved views, and ignore what is not 
     Then I should see "Problem sheet 4" in the "Hub dashboard" block
 
   @javascript
-  Scenario: The list behind the view editor updates as rules change
+  Scenario: The list behind the view editor updates as conditions change
     Given a summative "assign" "Sheet 3" in "MTH3005" was due "3 days ago"
     When I log in as "hub1" and view the "Hub dashboard"
     And I click on "This view" "button" in the "Hub dashboard" "block"
@@ -134,8 +134,8 @@ Feature: Hub staff shape what they see with saved views, and ignore what is not 
     And I click on "This view" "button" in the "Hub dashboard" "block"
     And I click on "Edit what this view shows" "link" in the "Hub dashboard" "block"
     Then the view editor should fill the window
-    And the view editor should have the columns "Departments, Module codes, This view"
-    And the department tree should scroll on its own
+    And the view editor should have the columns "Conditions, Exceptions, This view"
+    And each column of the view editor should scroll on its own
     When I press Escape in the view editor
     Then the view editor should be closed
 

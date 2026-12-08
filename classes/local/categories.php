@@ -91,6 +91,39 @@ final class categories {
     }
 
     /**
+     * Which categories are year folders (N4): for each academic year in My assessments' list, the categories named
+     * for it. A category is a year's folder when its name is the year's label, or reads YYYY/Y, YYYY/YY, YYYY/YYYY
+     * or YYYY-YY with the calendar year the academic year starts in ("2025/6" and "2025/26" both stand for the
+     * year starting in 2025).
+     *
+     * @return int[][] Academic year id => category ids.
+     */
+    public static function year_categories(): array {
+        $cache = self::cache();
+        $out = $cache->get('years');
+        if ($out !== false) {
+            return $out;
+        }
+        $bylabel = [];
+        $bystart = [];
+        foreach (\block_le_dashboard\local\years::all() as $year) {
+            $bylabel[\core_text::strtolower(trim($year->label))] = (int)$year->id;
+            $bystart[(int)userdate($year->timestart, '%Y', 99, false)] = (int)$year->id;
+        }
+        $out = [];
+        foreach (self::all() as $cat) {
+            $name = \core_text::strtolower(trim($cat->name));
+            if (isset($bylabel[$name])) {
+                $out[$bylabel[$name]][] = (int)$cat->id;
+            } else if (preg_match('~^(\d{4})\s*[/-]\s*(\d{1,2}|\d{4})$~', $name, $m) && isset($bystart[(int)$m[1]])) {
+                $out[$bystart[(int)$m[1]]][] = (int)$cat->id;
+            }
+        }
+        $cache->set('years', $out);
+        return $out;
+    }
+
+    /**
      * The categories the hub works in (C1), with everything under them, as ids; null when the administrator has
      * not limited them, so every category counts.
      *

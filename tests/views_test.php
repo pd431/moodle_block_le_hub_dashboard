@@ -31,6 +31,13 @@ use block_le_hub_dashboard\local\views;
  * @covers     \block_le_hub_dashboard\local\categories
  */
 final class views_test extends \advanced_testcase {
+    #[\Override]
+    public static function setUpBeforeClass(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/blocks/le_hub_dashboard/tests/generator/lib.php');
+        parent::setUpBeforeClass();
+    }
+
     /** @var \stdClass[] Courses by short name. */
     protected array $courses = [];
 
@@ -119,7 +126,7 @@ final class views_test extends \advanced_testcase {
      */
     protected function view(int $userid, array $rules, array $exceptions = []): \stdClass {
         $id = views::create($userid, 'Test');
-        views::set_shape($id, $userid, $rules);
+        views::set_conditions($id, $userid, \block_le_hub_dashboard_generator::lines($rules));
         foreach ($exceptions as $kind => $values) {
             foreach ($values as $value) {
                 views::add_exception($id, $userid, $kind, $value);
@@ -208,10 +215,10 @@ final class views_test extends \advanced_testcase {
         $this->assertSame([$science, $history], categories::cover([$science, $biology, $history]));
 
         $view = $this->view($u, ['cat' => [$science, $biology]]);
-        $this->assertSame([$science], $view->cat);
+        $this->assertSame([$science], $view->tree['items'][0]['values']);
         $this->assertSame(['BIO1', 'PHY1'], $this->sql_picks($view));
         $partial = $this->view($u, ['cat' => [$biology]]);
-        $this->assertSame([$biology], $partial->cat);
+        $this->assertSame([$biology], $partial->tree['items'][0]['values']);
         $this->assertSame(['BIO1'], $this->sql_picks($partial));
     }
 
@@ -259,7 +266,7 @@ final class views_test extends \advanced_testcase {
         $id = views::create($u, 'Test');
         $this->expectException(\moodle_exception::class);
         $this->expectExceptionMessage('NOPE');
-        views::set_shape($id, $u, ['course' => ['NOPE']]);
+        views::set_conditions($id, $u, \block_le_hub_dashboard_generator::lines(['course' => ['NOPE']]));
     }
 
     /**
@@ -286,7 +293,8 @@ final class views_test extends \advanced_testcase {
 
         $a = views::create($u, 'Alpha');
         $b = views::create($u, 'Beta');
-        views::set_shape($b, $u, ['cat' => [$this->cats['Arts']->id], 'starts' => ['MTH']]);
+        views::set_conditions($b, $u, \block_le_hub_dashboard_generator::lines(['cat' => [$this->cats['Arts']->id],
+            'starts' => ['MTH']]));
         views::set_alloc_days($b, $u, 21);
         views::add_exception($b, $u, 'outcourse', (int)$this->courses['ARTBIO']->id);
         $this->assertSame(['Alpha', 'Beta'], array_values(array_map(fn($v) => $v->name, views::all($u))));
@@ -298,8 +306,8 @@ final class views_test extends \advanced_testcase {
         $copy = views::create($u, 'Beta (copy)', $b);
         $view = views::get($copy, $u);
         $this->assertSame(21, (int)$view->allocdays);
-        $this->assertSame([(int)$this->cats['Arts']->id], $view->cat);
-        $this->assertSame(['MTH'], $view->starts);
+        $this->assertSame([(int)$this->cats['Arts']->id], $view->tree['items'][0]['values']);
+        $this->assertSame(['MTH'], $view->tree['items'][1]['values']);
         $this->assertSame($this->ids('ARTBIO'), $view->outcourse);
 
         views::rename($copy, $u, '  Gamma ');
