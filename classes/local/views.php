@@ -17,9 +17,9 @@
 namespace block_le_hub_dashboard\local;
 
 /**
- * Saved views (D6, P6, P7, P10): personal lists of departments, module code rules, modules added by code, modules
- * taken out and assessments ignored, each with its allocation window. This class owns which assessments a view
- * holds, in an SQL form for the index query and a PHP form for one course, and the views' storage.
+ * Saved views (D6, P6, P7, P10, N1): personal trees of conditions, with the modules taken out and assessments
+ * ignored from a row, each with its allocation window. This class owns the views' storage and puts a view's parts
+ * together: what its conditions match (local/conditions), inside the hub's categories (C1), less its exceptions.
  *
  * @package    block_le_hub_dashboard
  * @copyright  2026 Pierre Camaly de Brosses - University of Exeter
@@ -28,16 +28,14 @@ namespace block_le_hub_dashboard\local;
 final class views {
     /** The views table. */
     const TABLE = 'block_le_hub_dashboard_view';
-    /** The rules table. */
+    /** The exceptions table. */
     const RULES = 'block_le_hub_dashboard_rule';
 
-    /** Rule kinds: what shapes a view, and the exceptions. */
-    const KINDS = ['cat', 'starts', 'contains', 'course', 'outcourse', 'outcm'];
-    /** The kinds the view editor's rule lines set together. */
-    const SHAPE = ['cat', 'starts', 'contains', 'course'];
+    /** Exception kinds: a module taken out, an assessment ignored. */
+    const KINDS = ['outcourse', 'outcm'];
 
     /**
-     * A user's views, by name, each with its rules grouped by kind.
+     * A user's views, by name, each with its conditions (tree) and its exceptions grouped by kind.
      *
      * @param int $userid
      * @return \stdClass[] Keyed by id.
@@ -51,29 +49,22 @@ final class views {
         [$insql, $params] = $DB->get_in_or_equal(array_keys($views), SQL_PARAMS_NAMED);
         $rules = $DB->get_records_select(self::RULES, "viewid $insql", $params, 'id ASC');
         foreach ($views as $view) {
-            self::group_rules($view, []);
+            $view->tree = conditions::decode($view->conditions);
+            unset($view->conditions);
+            foreach (self::KINDS as $kind) {
+                $view->$kind = [];
+            }
         }
         foreach ($rules as $rule) {
-            $views[$rule->viewid]->{$rule->kind}[] = $rule->kind === 'starts' || $rule->kind === 'contains'
-                ? $rule->value : (int)$rule->value;
+            if (in_array($rule->kind, self::KINDS, true)) {
+                $views[$rule->viewid]->{$rule->kind}[] = (int)$rule->value;
+            }
         }
         return $views;
     }
 
     /**
-     * Gives a view record empty rule lists.
-     *
-     * @param \stdClass $view
-     * @param array $rules
-     */
-    protected static function group_rules(\stdClass $view, array $rules): void {
-        foreach (self::KINDS as $kind) {
-            $view->$kind = $rules[$kind] ?? [];
-        }
-    }
-
-    /**
-     * One of the user's views, or null.
+     * One of a user's views.
      *
      * @param int $id
      * @param int $userid
@@ -84,7 +75,7 @@ final class views {
     }
 
     /**
-     * The view the user has open: the last used, else their first, else none.
+     * The view a user has open: the one they last used, else their first.
      *
      * @param int $userid
      * @return \stdClass|null
@@ -99,21 +90,31 @@ final class views {
     }
 
     /**
-     * Creates a view, empty or as a copy of another of the user's views.
+     * Creates a view: with no conditions, which shows nothing, or as a copy of another of the user's views with
+     * its conditions, their names and its exceptions.
      *
      * @param int $userid
      * @param string $name
-     * @param int|null $copyof A view id to copy the rules and window of.
+     * @param int|null $copyof
+     * @param array|null $tree Conditions to start with (an import), already normalised.
+     * @param int|null $allocdays The allocation window, when not the source's or the site's.
      * @return int The new view's id.
      */
-    public static function create(int $userid, string $name, ?int $copyof = null): int {
+    public static function create(
+        int $userid,
+        string $name,
+        ?int $copyof = null,
+        ?array $tree = null,
+        ?int $allocdays = null
+    ): int {
         global $DB;
         $source = $copyof ? self::get($copyof, $userid) : null;
         $now = time();
         $id = $DB->insert_record(self::TABLE, (object)[
             'userid' => $userid,
             'name' => \core_text::substr(trim($name), 0, 255),
-            'allocdays' => $source ? (int)$source->allocdays : config::alloc_days(),
+            'allocdays' => $allocdays ?? ($source ? (int)$source->allocdays : config::alloc_days()),
+            'conditions' => json_encode($tree ?? ($source ? $source->tree : conditions::blank())),
             'timecreated' => $now,
             'timemodified' => $now,
         ]);
@@ -142,7 +143,7 @@ final class views {
     }
 
     /**
-     * Deletes a view and its rules.
+     * Deletes a view and its exceptions.
      *
      * @param int $id
      * @param int $userid
@@ -171,77 +172,31 @@ final class views {
     }
 
     /**
-     * Replaces the lines that shape a view (departments, code rules, modules added), leaving its exceptions.
+     * Replaces a view's conditions (N1), leaving its exceptions.
      *
      * @param int $id
      * @param int $userid
-     * @param array $rules kind => values, for the SHAPE kinds.
+     * @param array $tree As the editor sends it; conditions::normalise() decides what is kept.
      */
-    public static function set_shape(int $id, int $userid, array $rules): void {
+    public static function set_conditions(int $id, int $userid, array $tree): void {
         global $DB;
         self::own($id, $userid);
-        $transaction = $DB->start_delegated_transaction();
-        [$insql, $params] = $DB->get_in_or_equal(self::SHAPE, SQL_PARAMS_NAMED);
-        $DB->delete_records_select(self::RULES, "viewid = :viewid AND kind $insql", $params + ['viewid' => $id]);
-        foreach (self::SHAPE as $kind) {
-            $values = array_map('trim', array_map('strval', $rules[$kind] ?? []));
-            if ($kind === 'course') {
-                $values = self::course_ids($values);
-            } else if ($kind === 'cat') {
-                // The minimal cover (C3): a ticked category stands for everything under it.
-                $values = array_map('strval', categories::cover(array_filter($values, 'is_numeric')));
-            }
-            foreach (array_unique(array_filter($values, 'strlen')) as $value) {
-                $DB->insert_record(self::RULES, (object)['viewid' => $id, 'kind' => $kind,
-                    'value' => \core_text::substr($value, 0, 255)]);
-            }
-        }
-        $DB->update_record(self::TABLE, (object)['id' => $id, 'timemodified' => time()]);
-        $transaction->allow_commit();
+        $DB->update_record(self::TABLE, (object)['id' => $id, 'conditions' => json_encode(conditions::normalise($tree)),
+            'timemodified' => time()]);
     }
 
     /**
-     * Course ids for the editor's module lines: an id stays, a short name typed in (editor: add a module by its
-     * code) becomes the course's id. An unknown code is an error the editor shows.
-     *
-     * @param string[] $values
-     * @return string[]
-     */
-    protected static function course_ids(array $values): array {
-        global $DB;
-        $out = [];
-        foreach ($values as $value) {
-            if ($value === '' || ctype_digit($value)) {
-                $out[] = $value;
-                continue;
-            }
-            $id = $DB->get_field_select(
-                'course',
-                'id',
-                $DB->sql_equal('shortname', ':code', false),
-                ['code' => $value],
-                IGNORE_MULTIPLE
-            );
-            if (!$id) {
-                throw new \moodle_exception('editor_nocode', 'block_le_hub_dashboard', '', $value);
-            }
-            $out[] = (string)$id;
-        }
-        return $out;
-    }
-
-    /**
-     * Adds one exception: a module taken out (outcourse) or an assessment ignored (outcm) (P6).
+     * Takes a module or an assessment out of a view (P6).
      *
      * @param int $id
      * @param int $userid
      * @param string $kind outcourse or outcm
-     * @param int $value
+     * @param int $value A course id or a course module id.
      */
     public static function add_exception(int $id, int $userid, string $kind, int $value): void {
         global $DB;
         self::own($id, $userid);
-        if (!in_array($kind, ['outcourse', 'outcm'])) {
+        if (!in_array($kind, self::KINDS, true)) {
             throw new \coding_exception("Not an exception kind: $kind");
         }
         if (!$DB->record_exists(self::RULES, ['viewid' => $id, 'kind' => $kind, 'value' => (string)$value])) {
@@ -250,11 +205,11 @@ final class views {
     }
 
     /**
-     * Puts an exception back (Undo, or Put back in the editor).
+     * Puts a module or an assessment back.
      *
      * @param int $id
      * @param int $userid
-     * @param string $kind outcourse or outcm
+     * @param string $kind
      * @param int $value
      */
     public static function remove_exception(int $id, int $userid, string $kind, int $value): void {
@@ -264,7 +219,7 @@ final class views {
     }
 
     /**
-     * Throws unless the view is the user's.
+     * Checks a view is the user's.
      *
      * @param int $id
      * @param int $userid
@@ -277,17 +232,27 @@ final class views {
     }
 
     /**
-     * SQL on the assessment index (alias c) for the assessments in a view: the courses its lines match, less the
-     * modules taken out and the assessments ignored. A view with no lines matches nothing.
+     * SQL on the assessment index (by alias) for the assessments in a view: what its conditions match, inside the
+     * hub's categories, less the modules taken out and the assessments ignored. A view with no lines matches
+     * nothing.
+     *
+     * A view whose conditions ask only about the module keeps the id-list form the planner likes (L6); one with a
+     * "Year (by dates)" line is asked row by row, since that line is true of an assessment, not of a module (N3).
      *
      * @param \stdClass $view As all() returns.
      * @param string $alias The index cm alias.
+     * @param int|null $now
      * @return array [sql, params]
      */
-    public static function in_view_sql(\stdClass $view, string $alias = 'c'): array {
+    public static function in_view_sql(\stdClass $view, string $alias = 'c', ?int $now = null): array {
         global $DB;
-        [$where, $params] = self::courses_sql($view);
-        $sql = "$alias.courseid IN (SELECT co.id FROM {course} co WHERE $where)";
+        if (conditions::has_type($view->tree, ['dateyear'])) {
+            [$where, $params] = self::courses_sql($view, $now, $alias);
+            $sql = "EXISTS (SELECT 1 FROM {course} co WHERE co.id = $alias.courseid AND $where)";
+        } else {
+            [$where, $params] = self::courses_sql($view, $now);
+            $sql = "$alias.courseid IN (SELECT co.id FROM {course} co WHERE $where)";
+        }
         if ($view->outcm) {
             [$insql, $inparams] = $DB->get_in_or_equal($view->outcm, SQL_PARAMS_NAMED, 'hx' . count($params), false);
             $sql .= " AND $alias.cmid $insql";
@@ -297,61 +262,38 @@ final class views {
     }
 
     /**
-     * SQL on the course table (alias co) for the courses a view's lines match, less the modules taken out: the one
-     * statement of the view's shape, which in_view_sql() and module_counts() both use. No lines match nothing.
+     * SQL on the course table (alias co) for the courses a view holds: the one statement of a view's parts, which
+     * in_view_sql() and module_counts() both use.
      *
      * @param \stdClass $view As all() returns.
+     * @param int|null $now
+     * @param string|null $cm The index row's alias when the question is asked of one assessment, else null.
      * @return array [sql, params]
      */
-    public static function courses_sql(\stdClass $view): array {
+    public static function courses_sql(\stdClass $view, ?int $now = null, ?string $cm = null): array {
+        [$where, $params] = conditions::sql($view->tree, $now ?? time(), 'co', $cm);
+        return self::bounded($where, $params, $view->outcourse);
+    }
+
+    /**
+     * Keeps a course match inside the categories the hub works in (C1) and takes off the modules taken out.
+     *
+     * @param string $where SQL on the course table, alias co.
+     * @param array $params
+     * @param int[] $outcourse
+     * @return array [sql, params]
+     */
+    public static function bounded(string $where, array $params, array $outcourse = []): array {
         global $DB;
         static $n = 0;
         $p = 'hv' . ++$n;
-        $ors = [];
-        $params = [];
-        $i = 0;
-        if ($view->cat) {
-            // The category and everything under it (D3): the ids are resolved from the cached tree, so the planner
-            // can use the index on course.category (L6).
-            [$insql, $inparams] = $DB->get_in_or_equal(
-                categories::with_descendants($view->cat),
-                SQL_PARAMS_NAMED,
-                $p . 'c'
-            );
-            $ors[] = "co.category $insql";
-            $params += $inparams;
-        }
-        // A code line's words all have to match (F1): "starts with" applies to the first word, the rest are held
-        // anywhere in the code; "contains" holds every word anywhere.
-        foreach (['starts', 'contains'] as $kind) {
-            foreach ($view->$kind as $text) {
-                $ands = [];
-                foreach (self::code_words($text) as $n => $word) {
-                    $k = $p . $kind[0] . ++$i;
-                    $ands[] = $DB->sql_like('co.shortname', ":$k", false, false);
-                    $params[$k] = ($kind === 'starts' && $n === 0 ? '' : '%') . $DB->sql_like_escape($word) . '%';
-                }
-                if ($ands) {
-                    $ors[] = '(' . implode(' AND ', $ands) . ')';
-                }
-            }
-        }
-        if ($view->course) {
-            [$insql, $inparams] = $DB->get_in_or_equal($view->course, SQL_PARAMS_NAMED, $p . 'a');
-            $ors[] = "co.id $insql";
-            $params += $inparams;
-        }
-        if (!$ors) {
-            return ['1 = 0', []];
-        }
-        $where = '(' . implode(' OR ', $ors) . ')';
-        // Every line stays inside the categories the hub works in (C1).
+        $where = "($where)";
         if ($limit = categories::limit_sql('co', $p . 'u')) {
             $where .= ' AND ' . $limit[0];
             $params += $limit[1];
         }
-        if ($view->outcourse) {
-            [$insql, $inparams] = $DB->get_in_or_equal($view->outcourse, SQL_PARAMS_NAMED, $p . 'o', false);
+        if ($outcourse) {
+            [$insql, $inparams] = $DB->get_in_or_equal($outcourse, SQL_PARAMS_NAMED, $p . 'o', false);
             $where .= " AND co.id $insql";
             $params += $inparams;
         }
@@ -360,14 +302,22 @@ final class views {
 
     /**
      * Whether a course is in a view, as in_view_sql() without the ignored assessments: inside the hub's categories
-     * (C1), matched by a line, not taken out.
+     * (C1), matched by the conditions, and not taken out.
      *
      * @param \stdClass $view
-     * @param \stdClass $course With id, shortname, category.
-     * @param string $categorypath The course category's path, such as /1/5.
+     * @param \stdClass $course id, shortname
+     * @param string $categorypath The course category's path (/1/5/9).
+     * @param \stdClass|null $cm The index row, when the question is asked of one assessment.
+     * @param int|null $now
      * @return bool
      */
-    public static function course_in_view(\stdClass $view, \stdClass $course, string $categorypath): bool {
+    public static function course_in_view(
+        \stdClass $view,
+        \stdClass $course,
+        string $categorypath,
+        ?\stdClass $cm = null,
+        ?int $now = null
+    ): bool {
         if (in_array((int)$course->id, $view->outcourse)) {
             return false;
         }
@@ -375,61 +325,41 @@ final class views {
         if (!categories::inside((int)end($ids))) {
             return false;
         }
-        foreach ($view->cat as $catid) {
-            if (in_array((int)$catid, $ids)) {
-                return true;
-            }
-        }
-        $code = \core_text::strtolower($course->shortname);
-        foreach (['starts', 'contains'] as $kind) {
-            foreach ($view->$kind as $text) {
-                $words = self::code_words($text);
-                $matches = (bool)$words;
-                foreach ($words as $n => $word) {
-                    $word = \core_text::strtolower($word);
-                    $first = $kind === 'starts' && $n === 0;
-                    $matches = $matches && ($first ? str_starts_with($code, $word) : str_contains($code, $word));
-                }
-                if ($matches) {
-                    return true;
-                }
-            }
-        }
-        return in_array((int)$course->id, $view->course);
-    }
-
-    /**
-     * The words of a code line (F1): split on spaces, each one a part the code must hold.
-     *
-     * @param string $text
-     * @return string[]
-     */
-    public static function code_words(string $text): array {
-        return array_values(array_filter(preg_split('/\s+/', trim($text))));
+        return conditions::matches($view->tree, $now ?? time(), $course, $ids, $cm);
     }
 
     /**
      * Whether an assessment is in a view, as in_view_sql().
      *
      * @param \stdClass $view
-     * @param \stdClass $course With id, shortname, category.
+     * @param \stdClass $course
      * @param string $categorypath
      * @param int $cmid
+     * @param \stdClass|null $cm The index row, for a view with a "Year (by dates)" line.
+     * @param int|null $now
      * @return bool
      */
-    public static function cm_in_view(\stdClass $view, \stdClass $course, string $categorypath, int $cmid): bool {
-        return !in_array($cmid, $view->outcm) && self::course_in_view($view, $course, $categorypath);
+    public static function cm_in_view(
+        \stdClass $view,
+        \stdClass $course,
+        string $categorypath,
+        int $cmid,
+        ?\stdClass $cm = null,
+        ?int $now = null
+    ): bool {
+        return !in_array($cmid, $view->outcm) && self::course_in_view($view, $course, $categorypath, $cm, $now);
     }
 
     /**
-     * How many indexed modules the view holds, and how many there are: "1 of 13 modules" (P7).
+     * How many modules the view holds, and how many there are: "1 of 13 modules" (P7).
      *
      * @param \stdClass $view
-     * @return int[] [in view, total]
+     * @param int|null $now
+     * @return int[] [in the view, all]
      */
-    public static function module_counts(\stdClass $view): array {
+    public static function module_counts(\stdClass $view, ?int $now = null): array {
         global $DB;
-        [$where, $params] = self::courses_sql($view);
+        [$where, $params] = self::courses_sql($view, $now);
         $total = $DB->count_records_select('course', 'id <> :site', ['site' => SITEID]);
         $in = $DB->count_records_sql(
             "SELECT COUNT(1) FROM {course} co WHERE co.id <> :site AND $where",
@@ -439,19 +369,47 @@ final class views {
     }
 
     /**
-     * The course categories, for the editor's department picker: every category, in tree order.
+     * How many modules one node of a view's conditions matches on its own, inside the hub's categories, and a
+     * few of their codes (N7).
      *
-     * @return array[] id, name, depth, parent
+     * @param array $node
+     * @param int $now
+     * @param int $sample How many codes to return.
+     * @return array [count, codes]
+     */
+    public static function node_sample(array $node, int $now, int $sample = 0): array {
+        global $DB;
+        [$where, $params] = conditions::sql($node, $now);
+        [$where, $params] = self::bounded($where, $params);
+        $params += ['site' => SITEID];
+        $count = $DB->count_records_sql("SELECT COUNT(1) FROM {course} co WHERE co.id <> :site AND $where", $params);
+        $codes = [];
+        if ($sample && $count) {
+            $codes = array_values($DB->get_records_sql_menu(
+                "SELECT co.id, co.shortname FROM {course} co WHERE co.id <> :site AND $where ORDER BY co.shortname ASC",
+                $params,
+                0,
+                $sample
+            ));
+        }
+        return [$count, $codes];
+    }
+
+    /**
+     * The category tree for the editor's department picker: inside the hub's categories (C1), in the site's order.
+     *
+     * @return array[] [id, name, depth, parent]
      */
     public static function categories(): array {
         return categories::tree(true);
     }
 
     /**
-     * The id numbers and short names of the courses a view names (modules added or taken out), for the editor.
+     * The id numbers and short names of the courses a view names (modules taken out, single modules), for the
+     * editor.
      *
      * @param int[] $courseids
-     * @return string[] courseid => shortname
+     * @return string[] id => code
      */
     public static function course_codes(array $courseids): array {
         return \block_le_dashboard\local\output\format::course_names(array_map('intval', $courseids));

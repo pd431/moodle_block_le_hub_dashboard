@@ -16,6 +16,7 @@
 
 require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
 
+use Behat\Gherkin\Node\TableNode;
 use Behat\Mink\Exception\ExpectationException;
 use block_le_dashboard\fixture\unavailable;
 
@@ -1518,26 +1519,15 @@ class behat_block_le_hub_dashboard extends behat_base {
      * @param string $text
      */
     public function i_add_the_code_line(string $kind, string $text): void {
-        $this->find('css', self::BLOCK . ' [data-action="add-line"]')->click();
-        $this->wait_for_pending_js();
-        $lines = $this->find_all('css', self::BLOCK . ' [data-region="hub-code-line"]');
-        $line = end($lines);
-        $line->find('css', '[data-kind="codekind"]')->selectOption($kind === 'starts with' ? 'starts' : 'contains');
-        $value = $line->find('css', '[data-kind="codevalue"]');
-        $value->setValue($text);
-        $this->getSession()->executeScript("document.activeElement.blur()");
-        $this->getSession()->executeScript("(function () { var lines = document.querySelectorAll('" . self::BLOCK .
-            " [data-region=\"hub-code-line\"] [data-kind=\"codevalue\"]'); lines[lines.length - 1].dispatchEvent(new " .
-                "Event('input', {bubbles: true})); })()");
-        $this->getSession()->wait(1500);
-        $this->wait_for_pending_js();
+        $this->i_add_the_condition("Code $kind", $text, 'A module');
     }
 
     /**
-     * I create a hub view "<name>" with module codes starting with "<first>" or "<second>".
+     * I create a hub view "<name>", optionally with module codes starting with "<first>" or "<second>", or with the
+     * departments "<cats>".
      *
       * @phpcs:ignore moodle.Files.LineLength.TooLong, moodle.Files.LineLength.MaxExceeded
-     * @When /^I create a hub view "(?P<name>[^"]*)" with (?:module codes starting with "(?P<first>[^"]*)" or "(?P<second>[^"]*)"|the departments "(?P<cats>[^"]*)")$/
+     * @When /^I create a hub view "(?P<name>[^"]*)"(?: with (?:module codes starting with "(?P<first>[^"]*)" or "(?P<second>[^"]*)"|the departments "(?P<cats>[^"]*)"))?$/
      * @param string $name
      * @param string $first
      * @param string $second
@@ -1546,20 +1536,12 @@ class behat_block_le_hub_dashboard extends behat_base {
     public function i_create_a_hub_view(string $name, string $first = '', string $second = '', string $cats = ''): void {
         $this->find('css', self::BLOCK . ' [data-action="new-view"]')->click();
         $this->wait_for_pending_js();
-        $nameinput = $this->find('css', self::BLOCK . ' [data-action="view-name"]');
-        $nameinput->setValue($name);
-        $this->getSession()->executeScript("(function () { var el = document.querySelector('" . self::BLOCK .
-            " [data-action=\"view-name\"]'); el.dispatchEvent(new Event('change', {bubbles: true})); })()");
-        $this->wait_for_pending_js();
+        $this->set_view_name($name);
         foreach (array_filter([$first, $second]) as $code) {
-            $this->i_add_the_code_line('starts with', $code);
+            $this->i_add_the_condition('Code starts with', $code, 'A module');
         }
         if ($cats !== '') {
-            foreach (explode(',', $cats) as $cat) {
-                $this->find('xpath', "//*[contains(@class, 'block_le_hub_dashboard')]//label[contains(@class, 'hub-tree-item')]" .
-                    "[normalize-space(.) = " . behat_context_helper::escape(trim($cat)) . ']')->click();
-                $this->wait_for_pending_js();
-            }
+            $this->i_add_the_condition('Department', $cats, 'A module');
         }
         $this->find('css', self::BLOCK . ' [data-action="close-editor"]')->click();
         $this->wait_for_pending_js();
@@ -1713,11 +1695,8 @@ class behat_block_le_hub_dashboard extends behat_base {
      * @param string $code
      */
     public function i_add_the_module(string $code): void {
-        $this->execute('behat_general::i_click_on_in_the', ['This view', 'button', self::BLOCK, 'css_element']);
-        $this->execute('behat_general::i_click_on_in_the', ['Edit what this view shows', 'link', self::BLOCK, 'css_element']);
-        $this->find('css', self::BLOCK . ' [data-region="hub-addmodule"]')->setValue($code);
-        $this->find('css', self::BLOCK . ' [data-action="add-module"]')->click();
-        $this->wait_for_pending_js();
+        $this->open_editor();
+        $this->i_add_the_condition('Single module', $code, 'A module');
         $this->find('css', self::BLOCK . ' [data-action="close-editor"]')->click();
     }
 
@@ -1941,8 +1920,10 @@ class behat_block_le_hub_dashboard extends behat_base {
             : (int)$DB->get_field('user', 'id', ['username' => 'hub1']);
         $view = \block_le_hub_dashboard\local\views::current($userid);
         $actual = [];
-        foreach ($view->cat as $id) {
-            $actual[] = $DB->get_field('course_categories', 'name', ['id' => $id]);
+        foreach ($view->tree['items'] as $line) {
+            foreach (($line['type'] ?? '') === 'dept' ? $line['values'] : [] as $id) {
+                $actual[] = $DB->get_field('course_categories', 'name', ['id' => $id]);
+            }
         }
         sort($actual);
         $expected = array_map('trim', explode(',', $names));
@@ -2033,18 +2014,18 @@ class behat_block_le_hub_dashboard extends behat_base {
     }
 
     /**
-     * The department tree should scroll on its own.
+     * Each column of the view editor should scroll on its own.
      *
-     * @Then /^the department tree should scroll on its own$/
+     * @Then /^each column of the view editor should scroll on its own$/
      */
-    public function tree_should_scroll(): void {
+    public function columns_should_scroll(): void {
         $ok = $this->getSession()->evaluateScript(
-            "return (function () { var t = document.querySelector('" . self::BLOCK . " [data-region=\"hub-editor\"] .hub-tree');" .
-            " var s = getComputedStyle(t); return (s.overflowY === 'auto' || s.overflowY === 'scroll') && " .
-            "t.getBoundingClientRect().bottom <= window.innerHeight; })();"
+            "return Array.from(document.querySelectorAll('" . self::BLOCK . " [data-region=\"hub-editor-col\"]'))" .
+            ".every(function (c) { var s = getComputedStyle(c); return (s.overflowY === 'auto' || s.overflowY === 'scroll')" .
+            " && c.getBoundingClientRect().bottom <= window.innerHeight; });"
         );
         if (!$ok) {
-            throw new ExpectationException('The department tree does not scroll on its own', $this->getSession());
+            throw new ExpectationException('The editor\'s columns do not scroll on their own', $this->getSession());
         }
     }
 
@@ -2066,10 +2047,511 @@ class behat_block_le_hub_dashboard extends behat_base {
      * @When /^I press Escape in the view editor$/
      */
     public function i_press_escape_in_the_editor(): void {
-        $this->find('css', self::BLOCK . ' [data-region="hub-editor"]')->keyPress(27);
-        $this->getSession()->executeScript("document.querySelector('" . self::BLOCK . " [data-region=\"hub-editor\"]')" .
-            ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
+        $this->getSession()->executeScript("(function () { var editor = document.querySelector('" . self::BLOCK .
+            " [data-region=\"hub-editor\"]'); var at = editor.contains(document.activeElement) ? document.activeElement" .
+            " : editor; at.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})); })()");
         $this->wait_for_pending_js();
+    }
+
+    // Conditions (N1 to N9).
+
+    /** @var string[] What "I export the hub view" read from the export box, by view name ("*" for all views). */
+    protected static $exports = [];
+
+    /**
+     * "<user>" has the hub view "<name>" with the conditions: (one set or line per row, in the column of its depth).
+     *
+     * @Given /^"(?P<user>[^"]*)" has the hub view "(?P<name>[^"]*)" with the conditions:$/
+     * @param string $username
+     * @param string $name
+     * @param TableNode $table
+     */
+    public function has_conditions_view(string $username, string $name, TableNode $table): void {
+        self::write('has_conditions_view', [$username, $name, $table->getRows()]);
+    }
+
+    /**
+     * "<user>" has the hub view "<name>" with the line "<line>" named "<linename>".
+     *
+     * @Given /^"(?P<user>[^"]*)" has the hub view "(?P<name>[^"]*)" with the line "(?P<line>[^"]*)" named "(?P<linename>[^"]*)"$/
+     * @param string $username
+     * @param string $name
+     * @param string $line
+     * @param string $linename
+     */
+    public function has_named_line_view(string $username, string $name, string $line, string $linename): void {
+        self::write('has_named_line_view', [$username, $name, $line, $linename]);
+    }
+
+    /**
+     * "<user>" has the hub view "<name>" with four levels of sets.
+     *
+     * @Given /^"(?P<user>[^"]*)" has the hub view "(?P<name>[^"]*)" with four levels of sets$/
+     * @param string $username
+     * @param string $name
+     */
+    public function has_deep_view(string $username, string $name): void {
+        self::write('has_deep_view', [$username, $name]);
+    }
+
+    /**
+     * The course category "<name>" exists <n> levels under "<parent>".
+     *
+     * @Given /^the course category "(?P<name>[^"]*)" exists (?P<levels>\d+) levels under "(?P<parent>[^"]*)"$/
+     * @param string $name
+     * @param string $levels
+     * @param string $parent
+     */
+    public function category_chain(string $name, string $levels, string $parent): void {
+        self::write('category_chain', [$name, $levels, $parent]);
+    }
+
+    /**
+     * The module "<course>" has no start or end date.
+     *
+     * @Given /^the module "(?P<course>[^"]*)" has no start or end date$/
+     * @param string $course
+     */
+    public function module_has_no_dates(string $course): void {
+        self::write('module_has_no_dates', [$course]);
+    }
+
+    /**
+     * The module "<course>" runs from "<start>" to "<end>".
+     *
+     * @Given /^the module "(?P<course>[^"]*)" runs from "(?P<start>[^"]*)" to "(?P<end>[^"]*)"$/
+     * @param string $course
+     * @param string $start
+     * @param string $end
+     */
+    public function module_runs(string $course, string $start, string $end): void {
+        self::write('module_runs', [$course, $start, $end]);
+    }
+
+    /**
+     * The category "<name>" has the ID number "<idnumber>".
+     *
+     * @Given /^the category "(?P<name>[^"]*)" has the ID number "(?P<idnumber>[^"]*)"$/
+     * @param string $name
+     * @param string $idnumber
+     */
+    public function category_idnumber(string $name, string $idnumber): void {
+        self::write('category_idnumber', [$name, $idnumber]);
+    }
+
+    /**
+     * The current academic year becomes "<label>".
+     *
+     * @Given /^the current academic year becomes "(?P<label>[^"]*)"$/
+     * @param string $label
+     */
+    public function current_year(string $label): void {
+        self::write('current_year', [$label]);
+    }
+
+    /**
+     * I log in as "<user>" and view the "Hub dashboard" with the year "<year>".
+     *
+     * @Given /^I log in as "(?P<user>[^"]*)" and view the "Hub dashboard" with the year "(?P<year>[^"]*)"$/
+     * @param string $username
+     * @param string $year
+     */
+    public function i_log_in_and_view_with_year(string $username, string $year): void {
+        $this->execute('behat_block_le_dashboard::i_log_in_and_view', [$username, 'Hub dashboard']);
+        $this->find('css', self::BLOCK . ' [data-action="year"]')->selectOption($year);
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Opens the view editor, unless it is open.
+     */
+    protected function open_editor(): void {
+        $editor = $this->getSession()->getPage()->find('css', self::BLOCK . ' [data-region="hub-editor"]');
+        if ($editor && $editor->isVisible()) {
+            return;
+        }
+        $this->execute('behat_general::i_click_on_in_the', ['This view', 'button', self::BLOCK, 'css_element']);
+        $this->execute('behat_general::i_click_on_in_the', ['Edit what this view shows', 'link', self::BLOCK, 'css_element']);
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I open the view editor.
+     *
+     * @When /^I open the view editor$/
+     */
+    public function i_open_the_editor(): void {
+        $this->open_editor();
+    }
+
+    /**
+     * The XPath of a line or set of the editor, by what it is called: its name, else its type and wording.
+     *
+     * @param string $title
+     * @param string $kind "line", "set" or "" for either.
+     * @return string
+     */
+    protected static function cond_xpath(string $title, string $kind = ''): string {
+        return "//*[contains(@class, 'block_le_hub_dashboard')]//*[@data-region='hub-cond']" .
+            ($kind ? "[@data-kind='$kind']" : '') . '[@data-title = ' . behat_context_helper::escape($title) . ']';
+    }
+
+    /**
+     * A line or set of the editor.
+     *
+     * @param string $title
+     * @param string $kind
+     * @return \Behat\Mink\Element\NodeElement
+     */
+    protected function cond(string $title, string $kind = ''): \Behat\Mink\Element\NodeElement {
+        return $this->find('xpath', self::cond_xpath($title, $kind), new ExpectationException(
+            "No $kind '$title' in the view editor",
+            $this->getSession()
+        ));
+    }
+
+    /**
+     * One of a line's or set's own controls (a set's come before those of what it holds).
+     *
+     * @param string $title
+     * @param string $action
+     * @param string $kind
+     * @return \Behat\Mink\Element\NodeElement
+     */
+    protected function cond_control(string $title, string $action, string $kind = ''): \Behat\Mink\Element\NodeElement {
+        return $this->find('xpath', '(' . self::cond_xpath($title, $kind) . "//*[@data-action='$action'])[1]");
+    }
+
+    /**
+     * Fires an event on the element a selector finds last.
+     *
+     * @param string $selector
+     * @param string $event
+     */
+    protected function fire(string $selector, string $event): void {
+        $this->getSession()->executeScript("(function () { var all = document.querySelectorAll(" . json_encode($selector) .
+            "); all[all.length - 1].dispatchEvent(new Event('$event', {bubbles: true})); })()");
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I add the condition "<type>" "<value>" to the set "<set>". Several departments or years are separated by commas.
+     *
+     * @When /^I add the condition "(?P<type>[^"]*)" "(?P<value>[^"]*)" to the set "(?P<set>[^"]*)"$/
+     * @param string $type
+     * @param string $value
+     * @param string $set
+     */
+    public function i_add_the_condition(string $type, string $value, string $set): void {
+        $path = $this->cond($set, 'set')->getAttribute('data-path');
+        $this->cond_control($set, 'cond-add', 'set')->selectOption($type);
+        $this->wait_for_pending_js();
+        if ($type === 'Department') {
+            foreach (array_map('trim', explode(',', $value)) as $name) {
+                $this->tree_item($name)->click();
+            }
+            $this->find('css', self::BLOCK . ' [data-action="picker-done"]')->click();
+            $this->wait_for_pending_js();
+            return;
+        }
+        // The new line is the last thing the set holds.
+        $last = self::BLOCK . ' [data-region="hub-cond"][data-path="' . $path . '"] > .hub-cond-items > [data-kind="line"]';
+        if (str_starts_with($type, 'Year')) {
+            $want = array_map('trim', explode(',', $value));
+            for ($guard = 0; $guard < 20; $guard++) {
+                $lines = $this->find_all('css', $last);
+                foreach (end($lines)->findAll('css', 'label.hub-cond-year') as $label) {
+                    $text = trim($label->getText());
+                    $wanted = (bool)array_filter($want, fn($w) => $text === $w || str_starts_with($text, "$w ("));
+                    $box = $label->find('css', 'input');
+                    if ($box->isChecked() !== $wanted) {
+                        $box->click();
+                        $this->wait_for_pending_js();
+                        continue 2;
+                    }
+                }
+                return;
+            }
+            throw new ExpectationException("The years of the new line never settled on '$value'", $this->getSession());
+        }
+        $lines = $this->find_all('css', $last);
+        end($lines)->find('css', '[data-action="cond-text"]')->setValue($value);
+        $this->fire("$last [data-action=\"cond-text\"]", 'input');
+    }
+
+    /**
+     * I add a restriction set to the set "<set>".
+     *
+     * @When /^I add a restriction set to the set "(?P<set>[^"]*)"$/
+     * @param string $set
+     */
+    public function i_add_a_set(string $set): void {
+        $this->cond_control($set, 'cond-addset', 'set')->click();
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I set the set "<set>" to "all|any".
+     *
+     * @When /^I set the set "(?P<set>[^"]*)" to "(?P<op>all|any)"$/
+     * @param string $set
+     * @param string $op
+     */
+    public function i_set_the_set_to(string $set, string $op): void {
+        $this->cond_control($set, 'cond-op', 'set')->selectOption($op);
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I set the line "<line>" to "must|must not".
+     *
+     * @When /^I set the (?:line|set) "(?P<line>[^"]*)" to "(?P<must>must|must not)"$/
+     * @param string $line
+     * @param string $must
+     */
+    public function i_set_the_line_to(string $line, string $must): void {
+        $this->cond_control($line, 'cond-must')->selectOption($must);
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I name the line|set "<line>" "<name>".
+     *
+     * @When /^I name the (?P<kind>line|set) "(?P<line>[^"]*)" "(?P<name>[^"]*)"$/
+     * @param string $kind
+     * @param string $line
+     * @param string $name
+     */
+    public function i_name_the_line(string $kind, string $line, string $name): void {
+        $this->cond_control($line, 'cond-rename', $kind)->click();
+        $this->wait_for_pending_js();
+        $box = $this->find('css', self::BLOCK . ' [data-action="cond-name"]');
+        $box->setValue($name);
+        $this->getSession()->executeScript("document.querySelector('" . self::BLOCK . " [data-action=\"cond-name\"]')" .
+            ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))");
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * The view editor should read "<sentence>".
+     *
+     * @Then /^the view editor should read "(?P<sentence>[^"]*)"$/
+     * @param string $sentence
+     */
+    public function editor_should_read(string $sentence): void {
+        $shown = [];
+        foreach (['hub-editor-sentence', 'hub-editor-sentence-full'] as $region) {
+            $el = $this->find('css', self::BLOCK . " [data-region=\"$region\"]");
+            if ($el->isVisible()) {
+                $shown[] = trim($el->getText());
+            }
+        }
+        if ($shown !== [$sentence]) {
+            throw new ExpectationException("The editor reads '" . implode(' | ', $shown) . "'", $this->getSession());
+        }
+    }
+
+    /**
+     * The line "<line>" should say "<count>".
+     *
+     * @Then /^the (?:line|set) "(?P<line>[^"]*)" should say "(?P<count>[^"]*)"$/
+     * @param string $line
+     * @param string $count
+     */
+    public function line_should_say(string $line, string $count): void {
+        $actual = trim($this->cond_control($line, 'cond-sample')->getText());
+        if ($actual !== $count) {
+            throw new ExpectationException("The line '$line' says '$actual'", $this->getSession());
+        }
+    }
+
+    /**
+     * I open the sample of the line "<line>" (a click), or I focus the count of the line "<line>" (the keyboard).
+     *
+     * @When /^I (?P<how>open the sample|focus the count) of the (?:line|set) "(?P<line>[^"]*)"$/
+     * @param string $how
+     * @param string $line
+     */
+    public function i_open_the_sample(string $how, string $line): void {
+        $button = $this->cond_control($line, 'cond-sample');
+        if ($how === 'open the sample') {
+            $button->click();
+        } else {
+            $button->focus();
+        }
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * The sample should list "<codes>".
+     *
+     * @Then /^the sample should list "(?P<codes>[^"]*)"$/
+     * @param string $codes
+     */
+    public function sample_should_list(string $codes): void {
+        $box = $this->find('css', self::BLOCK . ' [data-region="hub-cond-sample"]');
+        $listed = $box->isVisible() ? trim($box->find('css', '[data-region="hub-sample-codes"]')->getText()) : '(closed)';
+        if ($listed !== $codes) {
+            throw new ExpectationException("The sample lists '$listed'", $this->getSession());
+        }
+    }
+
+    /**
+     * The sample should be closed.
+     *
+     * @Then /^the sample should be closed$/
+     */
+    public function sample_should_be_closed(): void {
+        if ($this->find('css', self::BLOCK . ' [data-region="hub-cond-sample"]')->isVisible()) {
+            throw new ExpectationException('The sample is open', $this->getSession());
+        }
+    }
+
+    /**
+     * The innermost set should not offer "Restriction set".
+     *
+     * @Then /^the innermost set should not offer "Restriction set"$/
+     */
+    public function innermost_set_offers_no_set(): void {
+        $sets = $this->find_all('css', self::BLOCK . ' [data-region="hub-cond"][data-kind="set"]');
+        $deepest = null;
+        foreach ($sets as $set) {
+            if (!$deepest || strlen($set->getAttribute('data-path')) > strlen($deepest->getAttribute('data-path'))) {
+                $deepest = $set;
+            }
+        }
+        if ($deepest->find('css', '[data-action="cond-addset"]')) {
+            throw new ExpectationException('The innermost set offers another set', $this->getSession());
+        }
+        if (count($sets) < 4) {
+            throw new ExpectationException('The view has ' . count($sets) . ' levels of sets', $this->getSession());
+        }
+    }
+
+    /**
+     * I open the department picker in the set "<set>" (for a new line), or of the line "<line>" (to change it).
+     *
+     * @When /^I open the department picker (?P<where>in the set|of the line) "(?P<title>[^"]*)"$/
+     * @param string $where
+     * @param string $title
+     */
+    public function i_open_the_department_picker(string $where, string $title): void {
+        if ($where === 'in the set') {
+            $this->cond_control($title, 'cond-add', 'set')->selectOption('Department');
+        } else {
+            $this->cond_control($title, 'cond-pick', 'line')->click();
+        }
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * I close the department picker with "Done|Cancel".
+     *
+     * @When /^I close the department picker with "(?P<button>Done|Cancel)"$/
+     * @param string $button
+     */
+    public function i_close_the_department_picker(string $button): void {
+        $this->find('css', self::BLOCK . ' [data-action="picker-' . ($button === 'Done' ? 'done' : 'cancel') . '"]')->click();
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * "<name>" should be indented further than its parent in the department picker.
+     *
+     * @Then /^"(?P<name>[^"]*)" should be indented further than its parent in the department picker$/
+     * @param string $name
+     */
+    public function indented_further_than_parent(string $name): void {
+        $lefts = $this->getSession()->evaluateScript("return (function () { var items = Array.from(document.querySelectorAll('" .
+            self::BLOCK . " [data-region=\"hub-dept-picker\"] [data-region=\"hub-tree-item\"]'));" .
+            " var item = items.find(function (i) { return i.querySelector('.hub-tree-name').textContent.trim() === " .
+            json_encode($name) . "; }); if (!item) { return null; }" .
+            " var parent = items.find(function (i) { return i.dataset.id === item.dataset.parent; });" .
+            " var left = function (i) { return i.querySelector('input').getBoundingClientRect().left; };" .
+            " return [left(item), left(parent)]; })();");
+        if (!$lefts || $lefts[0] <= $lefts[1]) {
+            $message = "'$name' starts at " . json_encode($lefts) . ' (itself, its parent)';
+            throw new ExpectationException($message, $this->getSession());
+        }
+    }
+
+    /**
+     * I export the hub view "<name>", or all my hub views: what the export box holds is kept for later steps.
+     *
+     * @When /^I export (?:the hub view "(?P<name>[^"]*)"|all my hub views)$/
+     * @param string $name
+     */
+    public function i_export(string $name = ''): void {
+        if ($name !== '') {
+            $this->execute('behat_forms::i_set_the_field_to', ['View', $name]);
+            $this->wait_for_pending_js();
+        }
+        $this->open_editor();
+        $this->find('css', self::BLOCK . ' [data-action="' . ($name !== '' ? 'export-view' : 'export-all') . '"]')->click();
+        $this->wait_for_pending_js();
+        self::$exports[$name !== '' ? $name : '*'] = (string)$this->getSession()->evaluateScript(
+            "return document.querySelector('" . self::BLOCK . " [data-region=\"hub-export-text\"]').value;"
+        );
+        $link = $this->find('css', self::BLOCK . ' [data-region="hub-export-download"]');
+        $href = (string)$link->getAttribute('href');
+        if (!str_starts_with($href, 'blob:') || !str_ends_with((string)$link->getAttribute('download'), '.json')) {
+            throw new ExpectationException('The export has no file to download', $this->getSession());
+        }
+    }
+
+    /**
+     * The export should hold the views "<names>".
+     *
+     * @Then /^the export should hold the views "(?P<names>[^"]*)"$/
+     * @param string $names
+     */
+    public function export_should_hold(string $names): void {
+        $data = json_decode(self::$exports['*'] ?? '', true);
+        $actual = array_map(fn($view) => $view['name'], $data['views'] ?? []);
+        sort($actual);
+        $expected = array_map('trim', explode(',', $names));
+        sort($expected);
+        if ($actual !== $expected) {
+            throw new ExpectationException("The export holds '" . implode(', ', $actual) . "'", $this->getSession());
+        }
+    }
+
+    /**
+     * I import the hub view file "<fixture>" (from tests/fixtures), or the file exported from "<name>" earlier in the
+     * scenario: it is pasted, checked and, when the check offers it, imported.
+     *
+     * @When /^I import the hub view file (?:"(?P<fixture>[^"]*)"|exported from "(?P<name>[^"]*)")$/
+     * @param string $fixture
+     * @param string $name
+     */
+    public function i_import(string $fixture = '', string $name = ''): void {
+        global $CFG;
+        $json = $fixture !== '' ? file_get_contents($CFG->dirroot . '/blocks/le_hub_dashboard/tests/fixtures/' . $fixture)
+            : self::$exports[$name];
+        $this->open_editor();
+        $this->find('css', self::BLOCK . ' [data-action="import-open"]')->click();
+        $this->getSession()->executeScript("document.querySelector('" . self::BLOCK .
+            " [data-region=\"hub-import-text\"]').value = " . json_encode($json) . ";");
+        $this->find('css', self::BLOCK . ' [data-action="import-check"]')->click();
+        $this->wait_for_pending_js();
+        $confirm = $this->find('css', self::BLOCK . ' [data-action="import-confirm"]');
+        if ($confirm->isVisible()) {
+            $confirm->click();
+            $this->wait_for_pending_js();
+        }
+    }
+
+    /**
+     * The import report should say "<text>".
+     *
+     * @Then /^the import report should say "(?P<text>[^"]*)"$/
+     * @param string $text
+     */
+    public function import_report_should_say(string $text): void {
+        $report = $this->find('css', self::BLOCK . ' [data-region="hub-import-report"]');
+        if (!$report->isVisible() || !str_contains($report->getText(), $text)) {
+            throw new ExpectationException("The import report says '" . $report->getText() . "'", $this->getSession());
+        }
     }
 
     // Find (F1, F2).

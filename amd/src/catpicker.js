@@ -14,8 +14,9 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * A category picker: a tree of checkboxes with a search box (C2, C3). Used by the view editor and by the
- * administrator's "categories the hub works in" setting.
+ * A category picker: a tree of checkboxes with a search box (C2, C3). Used by the view editor's department
+ * lines (which set its ticks and read them back when the user is done) and by the administrator's "categories the
+ * hub works in" setting.
  *
  * Ticking a category ticks everything under it; unticking a child leaves its parent partly ticked
  * (indeterminate). The search keeps the categories whose name holds every word typed, with their ancestors
@@ -39,6 +40,9 @@ const SELECTORS = {
 
 /** How long after the last keystroke the search runs, in milliseconds. */
 const DEBOUNCE = 300;
+
+/** The picker of each picker element. */
+const instances = new WeakMap();
 
 /**
  * One picker.
@@ -103,6 +107,45 @@ class CatPicker {
                 }
             });
         }
+    }
+
+    /**
+     * Ticks exactly these categories (and, as a tick covers what is under it, everything under them), and clears
+     * the search. Tells nobody: the owner asked.
+     *
+     * @param {Array} ids
+     */
+    set(ids) {
+        const want = new Set(ids.map(String));
+        this.items.forEach(item => {
+            const box = item.querySelector(SELECTORS.box);
+            box.checked = false;
+            box.indeterminate = false;
+        });
+        this.items.filter(item => want.has(item.dataset.id)).forEach(item => {
+            [item, ...this.descendants(item)].forEach(d => {
+                d.querySelector(SELECTORS.box).checked = true;
+            });
+        });
+        this.settle();
+        const search = this.root.querySelector(SELECTORS.search);
+        if (search) {
+            search.value = '';
+        }
+        this.filter('');
+    }
+
+    /**
+     * The ids of every fully ticked category. Which of them are saved (the fewest that cover the rest) is the
+     * server's rule.
+     *
+     * @returns {number[]}
+     */
+    ticked() {
+        return this.items.filter(item => {
+            const box = item.querySelector(SELECTORS.box);
+            return box.checked && !box.indeterminate;
+        }).map(item => parseInt(item.dataset.id, 10));
     }
 
     /**
@@ -226,11 +269,21 @@ export const attach = (root = document) => {
     root.querySelectorAll(SELECTORS.picker).forEach(el => {
         if (!el.dataset.catpicker) {
             el.dataset.catpicker = '1';
-            out.push(new CatPicker(el));
+            const picker = new CatPicker(el);
+            instances.set(el, picker);
+            out.push(picker);
         }
     });
     return out;
 };
+
+/**
+ * The picker attached to a picker element.
+ *
+ * @param {HTMLElement|null} el
+ * @returns {CatPicker|null}
+ */
+export const get = el => (el && instances.get(el)) || null;
 
 /**
  * The admin setting's entry point.

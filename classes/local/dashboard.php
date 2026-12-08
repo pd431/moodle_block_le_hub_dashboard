@@ -163,7 +163,7 @@ final class dashboard {
         if (!$this->view) {
             return [null, []];
         }
-        [$insql, $params] = views::in_view_sql($this->view);
+        [$insql, $params] = views::in_view_sql($this->view, 'c', $this->now);
         [$yearsql, $yearparams] = scope::in_year_sql('c', years::get($this->yearid));
         return ["$insql AND ($yearsql OR " . rules::LATE_ANY_YEAR_SQL . ')', $params + $yearparams + ['latenow' => $this->now]];
     }
@@ -211,7 +211,7 @@ final class dashboard {
                 ['escape' => false]
             ),
                 'allocdays' => (int)$this->view->allocdays] : null,
-            'editor' => $witheditor && $this->view ? $this->editor() : null,
+            'editor' => $witheditor && $this->view ? (new editor($this->view, $this->now))->export() : null,
             'person' => $person ? ['id' => (int)$person->id, 'name' => $personname,
                 'banner' => get_string('personscope', $c, $personname)] : null,
             'years' => $this->years(),
@@ -341,87 +341,6 @@ final class dashboard {
                 ['key' => 'f:' . $i, 'label' => get_string('f_' . $i, $c)], $items)];
         }
         return $groups;
-    }
-
-    /**
-     * The view editor's data (P7): every category as a tree, the view's lines and exceptions, its window.
-     *
-     * @return array
-     */
-    protected function editor(): array {
-        $view = $this->view;
-        $categories = views::categories();
-        foreach ($categories as &$cat) {
-            $cat['checked'] = in_array($cat['id'], $view->cat);
-        }
-        unset($cat);
-        $picker = [
-            'id' => \html_writer::random_id('hubcats'),
-            'label' => get_string('editor_departments', 'block_le_hub_dashboard'),
-            'categories' => $categories,
-            'hascategories' => !empty($categories),
-        ];
-        $codes = [];
-        foreach (['starts', 'contains'] as $kind) {
-            foreach ($view->$kind as $text) {
-                $codes[] = ['kind' => $kind, 'value' => $text, 'starts' => $kind === 'starts', 'contains' => $kind === 'contains'];
-            }
-        }
-        $names = views::course_codes(array_merge($view->course, $view->outcourse));
-        $outside = self::outside_courses($view->course);
-        $added = array_map(fn($id) => ['id' => (int)$id, 'code' => $names[$id] ?? (string)$id,
-            'outside' => in_array((int)$id, $outside, true),
-            'outsidetext' => get_string('editor_outside', 'block_le_hub_dashboard', $names[$id] ?? (string)$id)], $view->course);
-        $out = array_map(fn($id) => ['id' => (int)$id, 'code' => $names[$id] ?? (string)$id], $view->outcourse);
-        $outcms = [];
-        if ($view->outcm) {
-            global $DB;
-            [$insql, $params] = $DB->get_in_or_equal($view->outcm, SQL_PARAMS_NAMED);
-            foreach (
-                $DB->get_records_select(
-                    'block_le_dashboard_cm',
-                    "cmid $insql",
-                    $params,
-                    'name',
-                    'cmid, name, courseid'
-                ) as $cm
-            ) {
-                $outcms[] = ['id' => (int)$cm->cmid, 'name' => format_string(
-                    $cm->name,
-                    true,
-                    ['context' => \context_course::instance($cm->courseid), 'escape' => false]
-                )];
-            }
-        }
-        [$in, $total] = views::module_counts($view);
-        return ['categories' => $categories, 'picker' => $picker, 'codes' => $codes, 'hascodes' => !empty($codes),
-            'added' => $added,
-            'hasadded' => !empty($added),
-            'outcourses' => $out, 'hasoutcourses' => !empty($out), 'outcms' => $outcms, 'hasoutcms' => !empty($outcms),
-            'hasexceptions' => !empty($out) || !empty($outcms), 'allocdays' => (int)$view->allocdays,
-            'modules' => get_string('modules_count', 'block_le_hub_dashboard', ['in' => $in, 'total' => $total])];
-    }
-
-    /**
-     * Which of some courses sit outside the categories the hub works in (C1): a view keeps a module it added by
-     * code, but its rows are not shown and the editor says so.
-     *
-     * @param int[] $courseids
-     * @return int[]
-     */
-    protected static function outside_courses(array $courseids): array {
-        global $DB;
-        if (!$courseids || categories::valid() === null) {
-            return [];
-        }
-        [$insql, $params] = $DB->get_in_or_equal(array_map('intval', $courseids), SQL_PARAMS_NAMED);
-        $out = [];
-        foreach ($DB->get_records_select_menu('course', "id $insql", $params, '', 'id, category') as $id => $category) {
-            if (!categories::inside((int)$category)) {
-                $out[] = (int)$id;
-            }
-        }
-        return $out;
     }
 
     /**

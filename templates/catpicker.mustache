@@ -41,7 +41,7 @@
            placeholder="{{#str}}catpicker_search, block_le_hub_dashboard{{/str}}" aria-label="{{#str}}catpicker_search, block_le_hub_dashboard{{/str}}" autocomplete="off">
     <div class="hub-tree" role="group" aria-label="{{label}}">
         {{#categories}}
-        <label class="hub-tree-item hub-tree-item--depth{{depth}}" data-region="hub-tree-item" data-id="{{id}}" data-parent="{{parent}}">
+        <label class="hub-tree-item hub-tree-item--depth{{depth}}" data-region="hub-tree-item" data-id="{{id}}" data-parent="{{parent}}" style="--hub-depth: {{depth}}">
             <input type="checkbox"{{#field}} name="{{field}}[]"{{/field}} value="{{id}}" data-action="pick-category"{{#checked}} checked{{/checked}}> <span class="hub-tree-name">{{name}}</span>
         </label>
         {{/categories}}

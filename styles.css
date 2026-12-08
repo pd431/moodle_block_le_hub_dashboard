@@ -799,7 +799,7 @@
 @media (min-width: 62rem) {
     .block_le_dashboard_dashboard.le-hub .hub-panel-body {
         display: grid;
-        grid-template-columns: minmax(16rem, 1.2fr) minmax(16rem, 1fr) minmax(14rem, 0.8fr);
+        grid-template-columns: minmax(22rem, 2fr) minmax(16rem, 1fr) minmax(14rem, 0.8fr);
         gap: 0 2rem;
         overflow: hidden;
     }
@@ -815,30 +815,24 @@
         overflow-y: auto;
     }
 }
-.block_le_dashboard_dashboard.le-hub .hub-panel-col--tree,
-.block_le_dashboard_dashboard.le-hub .hub-panel-section--tree,
-.block_le_dashboard_dashboard.le-hub .hub-panel-section--tree .hub-catpicker {
+.block_le_dashboard_dashboard.le-hub .hub-panel-col--conditions {
+    position: relative;
+}
+.block_le_dashboard_dashboard.le-hub .hub-panel-actions {
     display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
 }
-
-@media (min-width: 62rem) {
-    .block_le_dashboard_dashboard.le-hub .hub-panel-col--tree {
-        overflow: hidden;
-    }
+.block_le_dashboard_dashboard.le-hub .hub-panel-reads {
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--ma-rule);
 }
-.block_le_dashboard_dashboard.le-hub .hub-panel-section--tree .hub-tree {
-    flex: 1 1 auto;
-    min-height: 6rem;
-    max-height: 16rem;
-}
-
-@media (min-width: 62rem) {
-    .block_le_dashboard_dashboard.le-hub .hub-panel-section--tree .hub-tree {
-        max-height: none;
-    }
+.block_le_dashboard_dashboard.le-hub .hub-panel-notice {
+    padding: 0.35rem 0.5rem;
+    border-left: 0.2rem solid var(--ma-info-border);
+    background-color: var(--ma-info-fill);
+    color: var(--ma-info-ink);
 }
 .block_le_dashboard_dashboard.le-hub .hub-panel-colhead {
     font-size: 1rem;
@@ -866,12 +860,13 @@
 }
 .block_le_dashboard_dashboard.le-hub .hub-tree {
     max-height: 16rem;
-    overflow-y: auto;
+    overflow: auto;
 }
 .block_le_dashboard_dashboard.le-hub .hub-tree-item {
     display: block;
+    min-width: max-content;
     margin: 0;
-    padding: 0.1rem 0;
+    padding: 0.1rem 0 0.1rem calc((var(--hub-depth, 1) - 1) * 1.25rem);
 }
 .block_le_dashboard_dashboard.le-hub .hub-tree-item input {
     margin-right: 0.35rem;
@@ -885,32 +880,196 @@
 .block_le_dashboard_dashboard.le-hub .hub-catpicker-empty {
     margin: 0.25rem 0;
 }
-.block_le_dashboard_dashboard.le-hub .hub-tree-item--depth2 {
-    padding-left: 1.25rem;
+.block_le_dashboard_dashboard.le-hub .hub-cond-set {
+    min-width: 0;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    border: 0;
 }
-.block_le_dashboard_dashboard.le-hub .hub-tree-item--depth3 {
-    padding-left: 2.5rem;
+.block_le_dashboard_dashboard.le-hub .hub-cond-set--nested {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--ma-grey-border);
+    border-left-width: 0.2rem;
+    border-radius: 0.3rem;
 }
-.block_le_dashboard_dashboard.le-hub .hub-tree-item--depth4 {
-    padding-left: 3.75rem;
-}
-.block_le_dashboard_dashboard.le-hub .hub-tree-item--depth5 {
-    padding-left: 5rem;
-}
-.block_le_dashboard_dashboard.le-hub .hub-tree-item--depth6 {
-    padding-left: 6.25rem;
-}
-.block_le_dashboard_dashboard.le-hub .hub-code-line {
+.block_le_dashboard_dashboard.le-hub .hub-cond-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
-    margin-bottom: 0.35rem;
+    float: none;
+    width: 100%;
+    margin: 0 0 0.35rem;
+    padding: 0;
+    font-size: inherit;
 }
-.block_le_dashboard_dashboard.le-hub .hub-code-kind {
-    flex: 0 0 8rem;
+.block_le_dashboard_dashboard.le-hub .hub-cond-lead,
+.block_le_dashboard_dashboard.le-hub .hub-cond-name {
+    font-weight: 600;
 }
-.block_le_dashboard_dashboard.le-hub .hub-code-value {
+.block_le_dashboard_dashboard.le-hub .hub-cond-items {
+    padding-left: 0.75rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-set--nested > .hub-cond-items {
+    padding-left: 0.25rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--ma-rule);
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-line--missing {
+    padding-left: 0.35rem;
+    border: 1px dashed var(--ma-control-line);
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-select {
+    flex: 0 0 auto;
+    width: auto;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-body {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    gap: 0.15rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-kind {
+    color: var(--ma-text-muted);
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-wording {
+    overflow-wrap: anywhere;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-years {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.75rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-year {
+    margin: 0;
+    white-space: nowrap;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-value {
+    flex: 1 1 8rem;
+    width: auto;
+    min-width: 6rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-rename {
+    max-width: 20rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-tools {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.15rem;
+    margin-left: auto;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-count {
+    padding: 0 0.25rem;
+    color: var(--ma-primary-ink);
+    font-size: 0.8203rem;
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline dotted;
+    white-space: nowrap;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-count--zero {
+    color: var(--ma-text);
+    font-weight: 600;
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-icon {
+    padding: 0.1rem 0.35rem;
+    border: 0;
+    background: none;
+    color: var(--ma-text-muted);
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-icon:hover,
+.block_le_dashboard_dashboard.le-hub .hub-cond-icon:focus {
+    color: var(--ma-text);
+}
+.block_le_dashboard_dashboard.le-hub .hub-cond-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+}
+.block_le_dashboard_dashboard.le-hub .hub-sample {
+    position: absolute;
+    z-index: 2;
+    width: max-content;
+    max-width: 22rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--ma-grey-border);
+    border-radius: 0.3rem;
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+    background-color: var(--ma-surface);
+    color: var(--ma-text);
+    font-size: 0.8203rem;
+    pointer-events: none;
+}
+.block_le_dashboard_dashboard.le-hub .hub-sample-title,
+.block_le_dashboard_dashboard.le-hub .hub-sample-more {
+    color: var(--ma-text-muted);
+}
+.block_le_dashboard_dashboard.le-hub .hub-sample-codes {
+    overflow-wrap: anywhere;
+}
+.block_le_dashboard_dashboard.le-hub .hub-picker {
+    display: flex;
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    flex-direction: column;
+    min-height: 16rem;
+    padding: 0.75rem;
+    border: 1px solid var(--ma-grey-border);
+    border-radius: 0.3rem;
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+    background-color: var(--ma-surface);
+}
+.block_le_dashboard_dashboard.le-hub .hub-picker[hidden] {
+    display: none;
+}
+.block_le_dashboard_dashboard.le-hub .hub-picker .hub-catpicker {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+.block_le_dashboard_dashboard.le-hub .hub-picker .hub-tree {
+    flex: 1 1 auto;
+    max-height: none;
+    min-height: 6rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-picker-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-transfer-text {
+    margin: 0.35rem 0;
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.8203rem;
+}
+.block_le_dashboard_dashboard.le-hub .hub-transfer-file {
+    max-width: 100%;
+}
+.block_le_dashboard_dashboard.le-hub .hub-report-item {
+    padding: 0.15rem 0 0.15rem 0.6rem;
+    border-left: 0.2rem solid var(--ma-grey-border);
+}
+.block_le_dashboard_dashboard.le-hub .hub-report-item--warn,
+.block_le_dashboard_dashboard.le-hub .hub-report-item--bad {
+    border-left-color: var(--ma-attention-bar);
+    font-weight: 600;
 }
 .block_le_dashboard_dashboard.le-hub .hub-linkbtn {
     padding: 0;

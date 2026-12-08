@@ -40,6 +40,7 @@ class provider implements
         $collection->add_database_table('block_le_hub_dashboard_view', [
             'userid' => 'privacy:metadata:view:userid',
             'name' => 'privacy:metadata:view:name',
+            'conditions' => 'privacy:metadata:view:conditions',
         ], 'privacy:metadata:view');
         $collection->add_database_table('block_le_hub_dashboard_note', [
             'userid' => 'privacy:metadata:note:userid',
@@ -86,7 +87,7 @@ class provider implements
                 'block_le_hub_dashboard_view',
                 ['userid' => $userid],
                 'name',
-                'id, name, allocdays, timecreated'
+                'id, name, allocdays, conditions, timecreated'
             ));
             $notes = array_values($DB->get_records(
                 'block_le_hub_dashboard_note',

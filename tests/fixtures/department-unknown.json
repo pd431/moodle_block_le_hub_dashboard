@@ -1,0 +1,19 @@
+{
+    "format": "block_le_hub_dashboard/view",
+    "version": 1,
+    "name": "Sport",
+    "allocdays": 30,
+    "conditions": {
+        "must": "must",
+        "match": "any",
+        "of": [
+            {
+                "must": "must",
+                "type": "dept",
+                "departments": [
+                    {"idnumber": "SPO", "path": "Faculty of Health / Centre for Sport"}
+                ]
+            }
+        ]
+    }
+}
